@@ -1,0 +1,205 @@
+import { Plus } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { DataTable } from '../../components/ui/DataTable';
+import { Modal } from '../../components/ui/Modal';
+import { StatusBadge } from '../../components/ui/StatusBadge';
+import { api, getApiErrorMessage } from '../../services/api';
+import { useAppDispatch, useAppSelector } from '../../store/store';
+import { addToast } from '../../store/uiSlice';
+import { Plant, Product, Shop } from '../../types';
+import { formatDate, formatINR } from '../../utils/format';
+
+interface PurchaseRow {
+  _id: string;
+  invoiceNumber: string;
+  locationType: string;
+  supplierId?: { name: string; phone: string };
+  purchaseDate: string;
+  totalAmount: number;
+  paidAmount: number;
+  paymentMethod: string;
+  paymentStatus: string;
+}
+
+export function PurchasesPage() {
+  const { user } = useAppSelector((s) => s.auth);
+  const dispatch = useAppDispatch();
+
+  const [purchases, setPurchases] = useState<PurchaseRow[]>([]);
+  const [suppliers, setSuppliers] = useState<Array<{ _id: string; name: string }>>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [plants, setPlants] = useState<Plant[]>([]);
+  const [shops, setShops] = useState<Shop[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [form, setForm] = useState({
+    locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
+    plantId: user?.plantId || '',
+    shopId: user?.shopId || '',
+    supplierId: '',
+    invoiceNumber: `PUR-${Date.now().toString().slice(-5)}`,
+    paymentMethod: 'CASH',
+    productId: '',
+    quantity: '10',
+    rate: '50',
+    batchNumber: 'PUR-01',
+  });
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [purRes, supRes, prodRes] = await Promise.all([
+        api.get('/plant/purchases'),
+        api.get('/plant/suppliers'),
+        api.get('/catalog/products?limit=200'),
+      ]);
+      setPurchases(purRes.data.data || []);
+      setSuppliers(supRes.data.data || []);
+      setProducts(prodRes.data.data || []);
+      if (user?.role === 'SUPER_ADMIN') {
+        const [pRes, sRes] = await Promise.all([api.get('/admin/plants'), api.get('/admin/shops')]);
+        setPlants(pRes.data.data || []);
+        setShops(sRes.data.data || []);
+      }
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setLoading(false);
+    }
+  }, [dispatch, user?.role]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.post('/plant/purchases', {
+        locationType: form.locationType,
+        plantId: form.locationType === 'PLANT' ? form.plantId || user?.plantId : null,
+        shopId: form.locationType === 'SHOP' ? form.shopId || user?.shopId : null,
+        supplierId: form.supplierId,
+        invoiceNumber: form.invoiceNumber,
+        paymentMethod: form.paymentMethod,
+        items: [
+          {
+            productId: form.productId,
+            batchNumber: form.batchNumber,
+            quantity: Number(form.quantity),
+            rate: Number(form.rate),
+          },
+        ],
+      });
+      dispatch(addToast({ type: 'success', message: 'Purchase invoice recorded & inventory updated' }));
+      setModalOpen(false);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-[#1F2937]">Purchase Invoices</h2>
+          <p className="text-xs text-[#64748B]">Record supplier purchases and automatically credit stock and deduct Gala.</p>
+        </div>
+        <button onClick={() => setModalOpen(true)} className="btn-primary">
+          <Plus className="h-4 w-4" /> New Purchase Invoice
+        </button>
+      </div>
+
+      <DataTable
+        loading={loading}
+        data={purchases}
+        columns={[
+          { key: 'inv', header: 'Invoice #', render: (p) => <span className="font-mono font-bold">{p.invoiceNumber}</span> },
+          { key: 'sup', header: 'Supplier', render: (p) => p.supplierId?.name || '-' },
+          { key: 'dt', header: 'Date', render: (p) => formatDate(p.purchaseDate) },
+          { key: 'tot', header: 'Total', render: (p) => <span className="font-bold">{formatINR(p.totalAmount)}</span> },
+          { key: 'pm', header: 'Mode', render: (p) => p.paymentMethod },
+          { key: 'st', header: 'Payment Status', render: (p) => <StatusBadge status={p.paymentStatus} /> },
+        ]}
+      />
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record Purchase Invoice">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {user?.role === 'SUPER_ADMIN' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label-text">Location</label>
+                <select value={form.locationType} onChange={(e) => setForm({ ...form, locationType: e.target.value })} className="input-field">
+                  <option value="PLANT">Plant</option>
+                  <option value="SHOP">Shop</option>
+                </select>
+              </div>
+              <div>
+                <label className="label-text">Unit</label>
+                {form.locationType === 'PLANT' ? (
+                  <select required value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} className="input-field">
+                    <option value="">Select Plant...</option>
+                    {plants.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                  </select>
+                ) : (
+                  <select required value={form.shopId} onChange={(e) => setForm({ ...form, shopId: e.target.value })} className="input-field">
+                    <option value="">Select Shop...</option>
+                    {shops.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
+                  </select>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label-text">Supplier</label>
+              <select required value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })} className="input-field">
+                <option value="">Select Supplier...</option>
+                {suppliers.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label-text">Invoice #</label>
+              <input required value={form.invoiceNumber} onChange={(e) => setForm({ ...form, invoiceNumber: e.target.value })} className="input-field" />
+            </div>
+          </div>
+
+          <div>
+            <label className="label-text">Product</label>
+            <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="input-field">
+              <option value="">Select Product...</option>
+              {products.map((p) => <option key={p._id} value={p._id}>{p.name} ({p.unit})</option>)}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="label-text">Quantity</label>
+              <input type="number" step="0.01" min="0.01" required value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="input-field" />
+            </div>
+            <div>
+              <label className="label-text">Rate (₹)</label>
+              <input type="number" step="0.01" min="0" required value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} className="input-field" />
+            </div>
+            <div>
+              <label className="label-text">Payment</label>
+              <select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })} className="input-field">
+                <option value="CASH">Cash</option>
+                <option value="ONLINE">Online</option>
+                <option value="CREDIT">Credit</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>
+            <button type="submit" className="btn-primary">Save Purchase</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

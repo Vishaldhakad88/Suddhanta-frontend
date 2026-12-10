@@ -1,0 +1,64 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-primary: #166534;
+  --brand-dark: #14532D;
+  --brand-light: #F0FDF4;
+  --brand-cream: #FFFDF5;
+  --brand-text: #1F2937;
+  --brand-muted: #64748B;
+  --brand-border: #E5E7EB;
+}
+
+html,
+body {
+  background-color: #fffdf5;
+  color: #1f2937;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overflow-x: clip;
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-[#166534] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#14532D] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-4 py-2 text-sm font-medium text-[#1F2937] transition hover:bg-[#F0FDF4] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .card {
+    @apply rounded-xl border border-[#E5E7EB] bg-white shadow-sm;
+  }
+  .input-field {
+    @apply w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#1F2937] placeholder-[#64748B] focus:border-[#166534] focus:outline-none focus:ring-1 focus:ring-[#166534];
+  }
+  .label-text {
+    @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-[#64748B];
+  }
+}
+
+/* Thermal Printer Receipt Support (80mm / 58mm) */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #thermal-receipt,
+  #thermal-receipt * {
+    visibility: visible;
+  }
+  #thermal-receipt {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    padding: 4mm;
+    font-family: monospace;
+    font-size: 11px;
+    color: #000;
+    background: #fff;
+  }
+}
