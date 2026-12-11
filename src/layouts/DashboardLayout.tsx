@@ -79,11 +79,11 @@ export function DashboardLayout({ title, subtitle, navItems, children }: Dashboa
 
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-[#E5E7EB] bg-[#14532D] text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen w-64 shrink-0 flex-col border-r border-[#E5E7EB] bg-[#14532D] text-white transition-transform duration-200 lg:sticky lg:top-0 lg:self-start lg:translate-x-0 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-4">
           <Link to="/" className="flex items-center gap-2.5">
             <img
               src="/logo.jpg"
@@ -105,7 +105,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }: Dashboa
           </button>
         </div>
 
-        <div className="border-b border-white/10 px-4 py-3">
+        <div className="shrink-0 border-b border-white/10 px-4 py-3">
           <p className="truncate text-xs font-medium text-emerald-200">{user?.role?.replace(/_/g, ' ')}</p>
           <p className="truncate text-xs text-white/80">{locationLabel}</p>
         </div>
@@ -131,7 +131,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }: Dashboa
           ))}
         </nav>
 
-        <div className="border-t border-white/10 p-3">
+        <div className="shrink-0 border-t border-white/10 p-3">
           <button
             onClick={handleLogout}
             className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-emerald-100 hover:bg-white/10 hover:text-white"

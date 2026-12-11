@@ -66,12 +66,29 @@ const CHART_COLORS = ['#166534', '#15803d', '#ca8a04', '#0d9488', '#475569', '#d
 export function AdminDashboardPage() {
   const dispatch = useAppDispatch();
   const [data, setData] = useState<AdminDashboardData | null>(null);
+  const [marginData, setMarginData] = useState<{
+    summary: {
+      highestMarginProduct?: { name: string; marginPercent: number; grossProfit: number } | null;
+      highestProfitProduct?: { name: string; grossProfit: number; totalRevenue: number } | null;
+    };
+    products: Array<{
+      productId: string;
+      name: string;
+      milkUsedLitres: number;
+      totalSoldQty: number;
+      totalRevenue: number;
+      grossProfit: number;
+      marginPercent: number;
+    }>;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api
-      .get('/reports/admin-dashboard')
-      .then((res) => setData(res.data.data))
+    Promise.all([api.get('/reports/admin-dashboard'), api.get('/reports/product-margin')])
+      .then(([dashRes, marRes]) => {
+        setData(dashRes.data.data);
+        setMarginData(marRes.data.data);
+      })
       .catch((err) => dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) })))
       .finally(() => setLoading(false));
   }, [dispatch]);
@@ -209,6 +226,61 @@ export function AdminDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Product Margin & Milk Yield Snapshot */}
+      {marginData && (
+        <div className="card p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wide text-[#14532D]">
+                Product Profitability &amp; Milk Margin Snapshot (Last 30 Days)
+              </h3>
+              <p className="text-xs text-[#64748B]">
+                Compare revenue, production cost, gross profit, and margin % across products.
+              </p>
+            </div>
+            <Link to="/admin/reports" className="btn-secondary py-1.5 text-xs">
+              Open Full Margin Report &rarr;
+            </Link>
+          </div>
+          {marginData.products.length === 0 ? (
+            <p className="text-sm text-[#64748B]">No production or sales recorded in the last 30 days.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[540px] text-left text-xs">
+                <thead className="border-b border-[#E5E7EB] bg-[#F0FDF4] text-[#14532D]">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Product</th>
+                    <th className="px-3 py-2 font-semibold">Milk Used</th>
+                    <th className="px-3 py-2 font-semibold">Qty Sold</th>
+                    <th className="px-3 py-2 font-semibold">Revenue</th>
+                    <th className="px-3 py-2 font-semibold">Gross Profit</th>
+                    <th className="px-3 py-2 font-semibold">Margin %</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {marginData.products.slice(0, 6).map((p) => (
+                    <tr key={p.productId}>
+                      <td className="px-3 py-2 font-semibold text-[#1F2937]">{p.name}</td>
+                      <td className="px-3 py-2 text-[#64748B]">{p.milkUsedLitres} L</td>
+                      <td className="px-3 py-2">{p.totalSoldQty}</td>
+                      <td className="px-3 py-2 font-medium">{formatINR(p.totalRevenue)}</td>
+                      <td className={`px-3 py-2 font-bold ${p.grossProfit >= 0 ? 'text-[#166534]' : 'text-red-600'}`}>
+                        {formatINR(p.grossProfit)}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
+                          {p.marginPercent}%
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

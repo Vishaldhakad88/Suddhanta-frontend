@@ -12,8 +12,9 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
   const { user, initialized, accessToken } = useAppSelector((s) => s.auth);
   const location = useLocation();
+  const hasToken = Boolean(accessToken || localStorage.getItem('sd_access_token'));
 
-  if (!initialized && accessToken) {
+  if (!initialized && hasToken) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FFFDF5]">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#166534] border-t-transparent" />
@@ -21,7 +22,7 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
     );
   }
 
-  if (!user) {
+  if (!user || !hasToken) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 

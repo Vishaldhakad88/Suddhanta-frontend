@@ -80,6 +80,13 @@ const authSlice = createSlice({
     clearAuthError: (state) => {
       state.error = null;
     },
+    clearAuthSession: (state) => {
+      state.user = null;
+      state.accessToken = null;
+      state.initialized = true;
+      localStorage.removeItem('sd_access_token');
+      localStorage.removeItem('sd_refresh_token');
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -128,5 +135,5 @@ const authSlice = createSlice({
   },
 });
 
-export const { clearAuthError } = authSlice.actions;
+export const { clearAuthError, clearAuthSession } = authSlice.actions;
 export default authSlice.reducer;

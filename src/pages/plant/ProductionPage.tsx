@@ -48,20 +48,30 @@ export function ProductionPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [prRes, prodRes] = await Promise.all([
+      const [prRes, prodRes, plantsRes] = await Promise.allSettled([
         api.get('/plant/production'),
         api.get('/catalog/products?limit=200'),
+        user?.role === 'SUPER_ADMIN' ? api.get('/admin/plants') : Promise.resolve(null),
       ]);
-      setRows(prRes.data.data || []);
-      setProducts(prodRes.data.data || []);
-      if (user?.role === 'SUPER_ADMIN') {
-        const pRes = await api.get('/admin/plants');
-        const list = pRes.data.data || [];
-        setPlants(list);
-        if (list.length > 0) setForm((prev) => ({ ...prev, plantId: prev.plantId || list[0]._id }));
+
+      if (prRes.status === 'fulfilled') {
+        setRows(prRes.value.data.data || []);
+      } else {
+        dispatch(addToast({ type: 'error', message: getApiErrorMessage(prRes.reason) }));
       }
-    } catch (err) {
-      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+
+      if (prodRes.status === 'fulfilled') {
+        const prodList = prodRes.value.data.data || [];
+        setProducts(prodList);
+      }
+
+      if (plantsRes.status === 'fulfilled' && plantsRes.value) {
+        const list = plantsRes.value.data.data || [];
+        setPlants(list);
+        if (list.length > 0) {
+          setForm((prev) => ({ ...prev, plantId: prev.plantId || list[0]._id }));
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -124,17 +134,26 @@ export function ProductionPage() {
           {user?.role === 'SUPER_ADMIN' && (
             <div>
               <label className="label-text">Plant</label>
-              <select required value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} className="input-field">
-                {plants.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+              <select required value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} className="input-field bg-white text-[#1F2937]">
+                <option value="">Select Plant...</option>
+                {plants.map((p) => (
+                  <option key={p._id} value={p._id} className="text-[#1F2937]">
+                    {p.name} ({p.code})
+                  </option>
+                ))}
               </select>
             </div>
           )}
 
           <div>
             <label className="label-text">Finished Product</label>
-            <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="input-field">
+            <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="input-field bg-white text-[#1F2937]">
               <option value="">Select Product...</option>
-              {products.map((p) => <option key={p._id} value={p._id}>{p.name} ({p.unit})</option>)}
+              {products.map((p) => (
+                <option key={p._id} value={p._id} className="text-[#1F2937]">
+                  {p.name} ({p.unit})
+                </option>
+              ))}
             </select>
           </div>
 

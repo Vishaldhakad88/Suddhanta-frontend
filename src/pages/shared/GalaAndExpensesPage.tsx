@@ -1,5 +1,6 @@
 import { Banknote, Landmark, Plus, Receipt, RotateCcw } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatCard } from '../../components/ui/StatCard';
@@ -49,8 +50,13 @@ interface ExpenseRow {
 export function GalaAndExpensesPage({ initialTab = 'gala' }: { initialTab?: 'gala' | 'expenses' }) {
   const { user } = useAppSelector((s) => s.auth);
   const dispatch = useAppDispatch();
+  const location = useLocation();
 
   const [tab, setTab] = useState<'gala' | 'expenses'>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab, location.pathname, location.key]);
   const [accounts, setAccounts] = useState<GalaAccount[]>([]);
   const [transactions, setTransactions] = useState<GalaTx[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
