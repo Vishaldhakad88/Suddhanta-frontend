@@ -9,7 +9,7 @@ export function useSocket() {
     useEffect(() => {
         if (!accessToken || !user)
             return;
-        const url = import.meta.env.VITE_SOCKET_URL || window.location.origin;
+        const url = import.meta.env.VITE_SOCKET_URL || 'https://suddhanta.onrender.com';
         socketInstance = io(url, {
             auth: { token: accessToken },
             transports: ['websocket', 'polling'],
