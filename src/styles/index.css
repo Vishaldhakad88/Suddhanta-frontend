@@ -3,10 +3,11 @@
 @tailwind utilities;
 
 :root {
-  --brand-primary: #166534;
-  --brand-dark: #14532D;
+  --brand-primary: #134E2A;
+  --brand-dark: #0F3D21;
+  --brand-gold: #F5B82E;
   --brand-light: #F0FDF4;
-  --brand-cream: #FFFDF5;
+  --brand-cream: #FAF8F2;
   --brand-text: #1F2937;
   --brand-muted: #64748B;
   --brand-border: #E5E7EB;
@@ -14,10 +15,31 @@
 
 html,
 body {
-  background-color: #fffdf5;
+  background-color: #faf8f2;
   color: #1f2937;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes loaderSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(60%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
 }
 
 @layer components {

@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "Suddhanta Dairy",
+  "short_name": "Suddhanta",
+  "description": "Suddhanta Milk & Foods — Pure Farm Milk, Paneer, Bilona Ghee, Curd & Traditional Mithai",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F2",
+  "theme_color": "#134E2A",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

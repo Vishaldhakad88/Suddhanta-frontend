@@ -1,0 +1,125 @@
+import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { api, getApiErrorMessage } from '../services/api';
+const initialState = {
+    user: null,
+    accessToken: localStorage.getItem('sd_access_token'),
+    loading: false,
+    initialized: false,
+    error: null,
+};
+export const loginUser = createAsyncThunk('auth/login', async (creds, { rejectWithValue }) => {
+    try {
+        const res = await api.post('/auth/login', creds);
+        const { accessToken, refreshToken, user } = res.data.data;
+        localStorage.setItem('sd_access_token', accessToken);
+        if (refreshToken)
+            localStorage.setItem('sd_refresh_token', refreshToken);
+        return { accessToken, user };
+    }
+    catch (err) {
+        return rejectWithValue(getApiErrorMessage(err));
+    }
+});
+export const registerCustomer = createAsyncThunk('auth/register', async (payload, { rejectWithValue }) => {
+    try {
+        const res = await api.post('/auth/register', payload);
+        const { accessToken, refreshToken, user } = res.data.data;
+        localStorage.setItem('sd_access_token', accessToken);
+        if (refreshToken)
+            localStorage.setItem('sd_refresh_token', refreshToken);
+        return { accessToken, user };
+    }
+    catch (err) {
+        return rejectWithValue(getApiErrorMessage(err));
+    }
+});
+export const fetchCurrentUser = createAsyncThunk('auth/me', async (_, { rejectWithValue }) => {
+    try {
+        const token = localStorage.getItem('sd_access_token');
+        if (!token)
+            return null;
+        const res = await api.get('/auth/me');
+        return res.data.data;
+    }
+    catch (err) {
+        localStorage.removeItem('sd_access_token');
+        localStorage.removeItem('sd_refresh_token');
+        return rejectWithValue(getApiErrorMessage(err));
+    }
+});
+export const logoutUser = createAsyncThunk('auth/logout', async () => {
+    try {
+        const refreshToken = localStorage.getItem('sd_refresh_token');
+        await api.post('/auth/logout', refreshToken ? { refreshToken } : {});
+    }
+    catch {
+        // ignore logout error
+    }
+    finally {
+        localStorage.removeItem('sd_access_token');
+        localStorage.removeItem('sd_refresh_token');
+    }
+});
+const authSlice = createSlice({
+    name: 'auth',
+    initialState,
+    reducers: {
+        clearAuthError: (state) => {
+            state.error = null;
+        },
+        clearAuthSession: (state) => {
+            state.user = null;
+            state.accessToken = null;
+            state.initialized = true;
+            localStorage.removeItem('sd_access_token');
+            localStorage.removeItem('sd_refresh_token');
+        },
+    },
+    extraReducers: (builder) => {
+        builder
+            .addCase(loginUser.pending, (state) => {
+            state.loading = true;
+            state.error = null;
+        })
+            .addCase(loginUser.fulfilled, (state, action) => {
+            state.loading = false;
+            state.initialized = true;
+            state.user = action.payload.user;
+            state.accessToken = action.payload.accessToken;
+        })
+            .addCase(loginUser.rejected, (state, action) => {
+            state.loading = false;
+            state.error = String(action.payload || 'Login failed');
+        })
+            .addCase(registerCustomer.pending, (state) => {
+            state.loading = true;
+            state.error = null;
+        })
+            .addCase(registerCustomer.fulfilled, (state, action) => {
+            state.loading = false;
+            state.initialized = true;
+            state.user = action.payload.user;
+            state.accessToken = action.payload.accessToken;
+        })
+            .addCase(registerCustomer.rejected, (state, action) => {
+            state.loading = false;
+            state.error = String(action.payload || 'Registration failed');
+        })
+            .addCase(fetchCurrentUser.fulfilled, (state, action) => {
+            state.user = action.payload;
+            state.initialized = true;
+        })
+            .addCase(fetchCurrentUser.rejected, (state) => {
+            state.user = null;
+            state.accessToken = null;
+            state.initialized = true;
+        })
+            .addCase(logoutUser.fulfilled, (state) => {
+            state.user = null;
+            state.accessToken = null;
+            state.initialized = true;
+        });
+    },
+});
+export const { clearAuthError, clearAuthSession } = authSlice.actions;
+export default authSlice.reducer;
