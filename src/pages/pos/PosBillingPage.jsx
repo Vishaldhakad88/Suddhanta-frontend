@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, Minus, Plus, Printer, Search, Share2, ShoppingBag, Trash2, } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, Minus, Plus, Printer, Search, Share2, ShoppingBag, Trash2, } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { resolveProductImage } from '../../components/customer/StoreProductCard';
 import { Modal } from '../../components/ui/Modal';
@@ -25,6 +25,7 @@ export function PosBillingPage() {
     const [onlinePaid, setOnlinePaid] = useState('0');
     const [submitting, setSubmitting] = useState(false);
     const [completedInvoice, setCompletedInvoice] = useState(null);
+    const [mobileTab, setMobileTab] = useState('products');
     const loadPosData = useCallback(async () => {
         setLoading(true);
         try {
@@ -77,7 +78,7 @@ export function PosBillingPage() {
         }
     };
     const updateQty = (productId, qty) => {
-        if (qty <= 0) {
+        if (!Number.isFinite(qty) || qty <= 0) {
             setCart(cart.filter((c) => c.product._id !== productId));
             return;
         }
@@ -87,7 +88,20 @@ export function PosBillingPage() {
             dispatch(addToast({ type: 'warning', message: `Maximum available stock is ${avail}` }));
             return;
         }
-        setCart(cart.map((c) => (c.product._id === productId ? { ...c, quantity: qty } : c)));
+        setCart(cart.map((c) => (c.product._id === productId ? { ...c, quantity: Number(qty.toFixed(4)) } : c)));
+    };
+    const updateQtyByRupees = (productId, rupees) => {
+        const line = cart.find((c) => c.product._id === productId);
+        if (!line || !Number.isFinite(rupees) || rupees <= 0)
+            return;
+        const unitPrice = line.product.sellingPrice ?? line.product.defaultSellingPrice;
+        const effectiveUnitPrice = unitPrice * (1 + (line.product.taxRate || 0) / 100);
+        if (effectiveUnitPrice <= 0)
+            return;
+        const qty = Number((rupees / effectiveUnitPrice).toFixed(4));
+        if (qty <= 0)
+            return;
+        updateQty(productId, qty);
     };
     const totals = useMemo(() => {
         let subtotal = 0;
@@ -130,6 +144,7 @@ export function PosBillingPage() {
             setSelectedCustomerId('');
             setWalkInName('');
             setWalkInPhone('');
+            setMobileTab('products');
             dispatch(addToast({ type: 'success', message: `Invoice ${inv.invoiceNumber} generated!` }));
             loadPosData();
         }
@@ -154,9 +169,30 @@ export function PosBillingPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
-    return (<div className="grid gap-5 lg:grid-cols-12">
+    const switchMobileTab = (nextTab) => {
+        setMobileTab(nextTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    return (<div className={`space-y-4 ${mobileTab === 'products' && cart.length > 0 ? 'pb-20 lg:pb-0' : ''}`}>
+      {/* Mobile-only Sticky Switcher: Products vs Counter Bill */}
+      <div className="sticky top-[68px] z-20 grid grid-cols-2 gap-2 rounded-xl border border-[#E5E7EB] bg-white p-1.5 shadow-sm lg:hidden">
+        <button type="button" onClick={() => switchMobileTab('products')} className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${mobileTab === 'products'
+                ? 'bg-[#14532D] text-white shadow-sm'
+                : 'text-[#1F2937] hover:bg-[#F0FDF4]'}`}>
+          Products ({filteredProducts.length})
+        </button>
+        <button type="button" onClick={() => switchMobileTab('bill')} className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${mobileTab === 'bill'
+                ? 'bg-[#14532D] text-white shadow-sm'
+                : 'bg-[#F0FDF4] text-[#14532D]'}`}>
+          <ShoppingBag className="h-3.5 w-3.5"/>
+          <span>Bill ({cart.length})</span>
+          {cart.length > 0 && <span className="rounded bg-white/20 px-1.5 py-0.5 text-[11px]">{formatINR(totals.grandTotal)}</span>}
+        </button>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-12">
       {/* Left: Product Grid */}
-      <div className="space-y-4 lg:col-span-7 xl:col-span-8">
+      <div className={`space-y-4 lg:col-span-7 xl:col-span-8 ${mobileTab === 'products' ? 'block' : 'hidden lg:block'}`}>
         <div className="card p-3.5">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-[200px] flex-1">
@@ -180,17 +216,22 @@ export function PosBillingPage() {
             {filteredProducts.map((p) => {
                 const stock = p.availableStock || 0;
                 const price = p.sellingPrice ?? p.defaultSellingPrice;
-                return (<button key={p._id} type="button" disabled={stock <= 0} onClick={() => addToCart(p)} className={`card flex flex-col justify-between p-3.5 text-left transition active:scale-[0.98] ${stock <= 0
+                const inCart = cart.find((c) => c.product._id === p._id);
+                return (<button key={p._id} type="button" disabled={stock <= 0} onClick={() => addToCart(p)} className={`card relative flex flex-col justify-between p-3.5 text-left transition active:scale-[0.98] ${stock <= 0
                         ? 'cursor-not-allowed opacity-50'
-                        : 'hover:border-[#166534] hover:bg-[#F0FDF4]/50'}`}>
+                        : inCart
+                            ? 'border-[#166534] bg-[#F0FDF4]/60 ring-1 ring-[#166534]/30'
+                            : 'hover:border-[#166534] hover:bg-[#F0FDF4]/50'}`}>
                   <div className="w-full">
                     <div className="mb-2 flex items-start justify-between gap-1">
                       <span className="rounded bg-[#F0FDF4] px-1.5 py-0.5 text-[10px] font-bold text-[#14532D]">
                         {p.unit}
                       </span>
-                      <span className={`text-[11px] font-semibold ${stock <= p.minStock ? 'text-amber-700' : 'text-[#64748B]'}`}>
-                        Stock: {stock}
-                      </span>
+                      {inCart ? (<span className="rounded bg-[#166534] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          In Bill: {inCart.quantity}
+                        </span>) : (<span className={`text-[11px] font-semibold ${stock <= p.minStock ? 'text-amber-700' : 'text-[#64748B]'}`}>
+                          Stock: {stock}
+                        </span>)}
                     </div>
                     <div className="mb-2 flex h-20 w-full items-center justify-center rounded-lg bg-[#F8F9F7]">
                       <img src={resolveProductImage(p)} alt={p.name} className="h-16 w-16 object-contain"/>
@@ -209,11 +250,14 @@ export function PosBillingPage() {
       </div>
 
       {/* Right: POS Cart & Billing */}
-      <div className="lg:col-span-5 xl:col-span-4">
-        <div className="card sticky top-20 flex flex-col overflow-hidden">
+      <div className={`lg:col-span-5 xl:col-span-4 ${mobileTab === 'bill' ? 'block' : 'hidden lg:block'}`}>
+        <div className="card flex flex-col overflow-hidden lg:sticky lg:top-20">
           <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#14532D] px-4 py-3 text-white">
             <div className="flex items-center gap-2">
-              <ShoppingBag className="h-4 w-4"/>
+              <button type="button" onClick={() => switchMobileTab('products')} className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-1 text-xs font-semibold text-white hover:bg-white/25 lg:hidden">
+                <ArrowLeft className="h-3.5 w-3.5"/> Items
+              </button>
+              <ShoppingBag className="hidden h-4 w-4 lg:block"/>
               <span className="font-semibold">Counter Bill ({cart.length})</span>
             </div>
             {cart.length > 0 && (<button onClick={() => setCart([])} className="text-xs text-emerald-200 hover:text-white">
@@ -221,30 +265,63 @@ export function PosBillingPage() {
               </button>)}
           </div>
 
-          <div className="max-h-64 divide-y divide-[#E5E7EB] overflow-y-auto px-4">
+          <div className="max-h-72 divide-y divide-[#E5E7EB] overflow-y-auto px-4">
             {cart.length === 0 ? (<p className="py-10 text-center text-sm text-[#64748B]">
-                Tap products on the left to add items to bill.
+                Tap products to add items to bill.
               </p>) : (cart.map((line) => {
             const price = line.product.sellingPrice ?? line.product.defaultSellingPrice;
-            return (<div key={line.product._id} className="flex items-center justify-between gap-2 py-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-[#1F2937]">{line.product.name}</p>
-                      <p className="text-xs text-[#64748B]">
-                        {formatINR(price)} / {line.product.unit}
-                      </p>
+            const isLooseUnit = ['Litre', 'Kilogram'].includes(line.product.unit);
+            const subUnit = line.product.unit === 'Litre' ? 'ml' : 'g';
+            const baseUnitShort = line.product.unit === 'Litre' ? 'L' : 'kg';
+            const lineTotal = price * line.quantity * (1 + (line.product.taxRate || 0) / 100);
+            return (<div key={line.product._id} className="space-y-2 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-[#1F2937]">{line.product.name}</p>
+                        <p className="text-xs text-[#64748B]">
+                          {formatINR(price)} / {line.product.unit} • <span className="font-semibold text-[#14532D]">{formatINR(lineTotal)}</span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button type="button" onClick={() => updateQty(line.product._id, isLooseUnit ? (line.quantity <= 0.25 ? 0 : line.quantity - (line.quantity <= 1 ? 0.25 : 0.5)) : line.quantity - 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] hover:bg-slate-100">
+                          <Minus className="h-3.5 w-3.5"/>
+                        </button>
+                        <input type="number" step="any" min="0.001" value={line.quantity} onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    if (!Number.isNaN(val) && val > 0)
+                        updateQty(line.product._id, val);
+                }} className="w-16 rounded-lg border border-[#E5E7EB] py-1 text-center text-xs font-semibold"/>
+                        <button type="button" onClick={() => updateQty(line.product._id, isLooseUnit ? line.quantity + (line.quantity < 1 ? 0.25 : 0.5) : line.quantity + 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] hover:bg-slate-100">
+                          <Plus className="h-3.5 w-3.5"/>
+                        </button>
+                        <button type="button" onClick={() => updateQty(line.product._id, 0)} className="ml-1 text-red-500 hover:text-red-700">
+                          <Trash2 className="h-4 w-4"/>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button type="button" onClick={() => updateQty(line.product._id, line.quantity - 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] hover:bg-slate-100">
-                        <Minus className="h-3.5 w-3.5"/>
-                      </button>
-                      <input type="number" step="0.5" value={line.quantity} onChange={(e) => updateQty(line.product._id, Number(e.target.value))} className="w-12 rounded-lg border border-[#E5E7EB] py-1 text-center text-sm font-semibold"/>
-                      <button type="button" onClick={() => updateQty(line.product._id, line.quantity + 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] hover:bg-slate-100">
-                        <Plus className="h-3.5 w-3.5"/>
-                      </button>
-                      <button type="button" onClick={() => updateQty(line.product._id, 0)} className="ml-1 text-red-500 hover:text-red-700">
-                        <Trash2 className="h-4 w-4"/>
-                      </button>
-                    </div>
+
+                    {isLooseUnit && (<div className="flex flex-wrap items-center gap-1 rounded-lg bg-[#F0FDF4]/80 px-2 py-1.5">
+                        <button type="button" onClick={() => updateQty(line.product._id, 0.25)} className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${Math.abs(line.quantity - 0.25) < 0.001 ? 'bg-[#166534] text-white' : 'bg-white text-[#14532D] border border-[#BBF7D0]'}`}>
+                          250{subUnit}
+                        </button>
+                        <button type="button" onClick={() => updateQty(line.product._id, 0.5)} className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${Math.abs(line.quantity - 0.5) < 0.001 ? 'bg-[#166534] text-white' : 'bg-white text-[#14532D] border border-[#BBF7D0]'}`}>
+                          500{subUnit}
+                        </button>
+                        <button type="button" onClick={() => updateQty(line.product._id, 1)} className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${Math.abs(line.quantity - 1) < 0.001 ? 'bg-[#166534] text-white' : 'bg-white text-[#14532D] border border-[#BBF7D0]'}`}>
+                          1{baseUnitShort}
+                        </button>
+                        {[10, 15, 20, 30].map((amt) => (<button key={amt} type="button" onClick={() => updateQtyByRupees(line.product._id, amt)} className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100">
+                            ₹{amt}
+                          </button>))}
+                        <div className="ml-auto flex items-center gap-1">
+                          <span className="text-[10px] font-semibold text-[#64748B]">₹</span>
+                          <input type="number" min="1" step="1" placeholder="Amt" onChange={(e) => {
+                    const rupees = parseFloat(e.target.value);
+                    if (!Number.isNaN(rupees) && rupees > 0)
+                        updateQtyByRupees(line.product._id, rupees);
+                }} className="w-14 rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#1F2937]"/>
+                        </div>
+                      </div>)}
                   </div>);
         }))}
           </div>
@@ -313,6 +390,18 @@ export function PosBillingPage() {
           </div>
         </div>
       </div>
+      </div>
+
+      {/* Mobile Sticky Bottom Checkout Bar */}
+      {mobileTab === 'products' && cart.length > 0 && (<div className="fixed inset-x-3 bottom-3 z-30 flex items-center justify-between rounded-xl border border-[#166534] bg-[#14532D] px-4 py-3 text-white shadow-xl lg:hidden">
+          <div>
+            <p className="text-[11px] font-medium text-emerald-200">{cart.length} item(s) in bill</p>
+            <p className="text-base font-bold">{formatINR(totals.grandTotal)}</p>
+          </div>
+          <button type="button" onClick={() => switchMobileTab('bill')} className="rounded-lg bg-white px-4 py-2 text-xs font-bold text-[#14532D] shadow-sm active:scale-95">
+            View Bill &amp; Pay →
+          </button>
+        </div>)}
 
       {/* Invoice & Thermal Receipt Modal */}
       <Modal open={Boolean(completedInvoice)} onClose={() => setCompletedInvoice(null)} title="Invoice Generated">

@@ -32,13 +32,13 @@ export function TransfersPage() {
             const [trRes, prodRes, shopRes] = await Promise.all([
                 api.get('/inventory/transfers'),
                 api.get('/catalog/products?limit=200'),
-                api.get('/admin/shops'),
+                api.get('/admin/shops?activeOnly=true'),
             ]);
             setTransfers(trRes.data.data || []);
             setProducts(prodRes.data.data || []);
             setShops(shopRes.data.data || []);
             if (user?.role === 'SUPER_ADMIN') {
-                const pRes = await api.get('/admin/plants');
+                const pRes = await api.get('/admin/plants?activeOnly=true');
                 setPlants(pRes.data.data || []);
             }
         }

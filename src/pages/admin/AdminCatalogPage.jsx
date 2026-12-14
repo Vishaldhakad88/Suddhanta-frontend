@@ -1,5 +1,6 @@
-import { Plus, Tag } from 'lucide-react';
+import { Pencil, Plus, Tag, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -15,12 +16,15 @@ export function AdminCatalogPage() {
     const [loading, setLoading] = useState(true);
     const [catOpen, setCatOpen] = useState(false);
     const [prodOpen, setProdOpen] = useState(false);
+    const [editingProduct, setEditingProduct] = useState(null);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [catForm, setCatForm] = useState({ name: '', description: '' });
-    const [prodForm, setProdForm] = useState({
+    const getEmptyProdForm = (defaultCatId = '') => ({
         name: '',
         sku: '',
         barcode: '',
-        categoryId: '',
+        categoryId: defaultCatId,
         description: '',
         unit: 'Litre',
         packSize: '1',
@@ -31,8 +35,10 @@ export function AdminCatalogPage() {
         shelfLifeDays: '3',
         sectionTag: 'FRESH_MILK',
         isFeatured: true,
+        isActive: true,
         imageUrl: '',
     });
+    const [prodForm, setProdForm] = useState(() => getEmptyProdForm());
     const loadCatalog = useCallback(async () => {
         setLoading(true);
         try {
@@ -69,25 +75,78 @@ export function AdminCatalogPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
-    const handleCreateProduct = async (e) => {
+    const openCreateProduct = () => {
+        setEditingProduct(null);
+        setProdForm(getEmptyProdForm(categories[0]?._id || ''));
+        setProdOpen(true);
+    };
+    const openEditProduct = (product) => {
+        setEditingProduct(product);
+        const catId = typeof product.categoryId === 'object' ? product.categoryId?._id : product.categoryId;
+        setProdForm({
+            name: product.name || '',
+            sku: product.sku || '',
+            barcode: product.barcode || '',
+            categoryId: catId || categories[0]?._id || '',
+            description: product.description || '',
+            unit: product.unit || 'Litre',
+            packSize: String(product.packSize ?? 1),
+            purchasePrice: String(product.purchasePrice ?? 0),
+            defaultSellingPrice: String(product.defaultSellingPrice ?? 0),
+            taxRate: String(product.taxRate ?? 0),
+            minStock: String(product.minStock ?? 10),
+            shelfLifeDays: String(product.shelfLifeDays ?? 3),
+            sectionTag: product.sectionTag || 'OTHER',
+            isFeatured: Boolean(product.isFeatured),
+            isActive: product.isActive !== false,
+            imageUrl: product.images?.[0] || '',
+        });
+        setProdOpen(true);
+    };
+    const handleSaveProduct = async (e) => {
         e.preventDefault();
+        const payload = {
+            ...prodForm,
+            packSize: Number(prodForm.packSize || 1),
+            purchasePrice: Number(prodForm.purchasePrice),
+            defaultSellingPrice: Number(prodForm.defaultSellingPrice),
+            taxRate: Number(prodForm.taxRate || 0),
+            minStock: Number(prodForm.minStock || 10),
+            shelfLifeDays: Number(prodForm.shelfLifeDays || 3),
+            images: prodForm.imageUrl ? [prodForm.imageUrl] : [],
+        };
         try {
-            await api.post('/catalog/products', {
-                ...prodForm,
-                packSize: Number(prodForm.packSize),
-                purchasePrice: Number(prodForm.purchasePrice),
-                defaultSellingPrice: Number(prodForm.defaultSellingPrice),
-                taxRate: Number(prodForm.taxRate),
-                minStock: Number(prodForm.minStock),
-                shelfLifeDays: Number(prodForm.shelfLifeDays),
-                images: prodForm.imageUrl ? [prodForm.imageUrl] : [],
-            });
-            dispatch(addToast({ type: 'success', message: 'Product added to master catalog' }));
+            if (editingProduct) {
+                await api.patch(`/catalog/products/${editingProduct._id}`, payload);
+                dispatch(addToast({ type: 'success', message: 'Product updated successfully' }));
+            }
+            else {
+                await api.post('/catalog/products', payload);
+                dispatch(addToast({ type: 'success', message: 'Product added to master catalog' }));
+            }
             setProdOpen(false);
+            setEditingProduct(null);
             loadCatalog();
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+    };
+    const handleDeleteProduct = async () => {
+        if (!deleteTarget)
+            return;
+        setDeleting(true);
+        try {
+            await api.delete(`/catalog/products/${deleteTarget._id}`);
+            dispatch(addToast({ type: 'success', message: 'Product deleted from catalog' }));
+            setDeleteTarget(null);
+            loadCatalog();
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setDeleting(false);
         }
     };
     const handleFileUpload = async (file) => {
@@ -114,7 +173,7 @@ export function AdminCatalogPage() {
           <button onClick={() => setCatOpen(true)} className="btn-secondary">
             <Tag className="h-4 w-4"/> New Category
           </button>
-          <button onClick={() => setProdOpen(true)} className="btn-primary">
+          <button onClick={openCreateProduct} className="btn-primary">
             <Plus className="h-4 w-4"/> Add Product
           </button>
         </div>
@@ -134,11 +193,34 @@ export function AdminCatalogPage() {
                 header: 'Category',
                 render: (p) => (typeof p.categoryId === 'object' ? p.categoryId?.name : '-'),
             },
-            { key: 'buy', header: 'Purchase Price', render: (p) => formatINR(p.purchasePrice) },
-            { key: 'sell', header: 'Selling Price', render: (p) => <span className="font-bold text-[#166534]">{formatINR(p.defaultSellingPrice)}</span> },
-            { key: 'tax', header: 'Tax %', render: (p) => `${p.taxRate}%` },
-            { key: 'shelf', header: 'Shelf Life', render: (p) => `${p.shelfLifeDays} days` },
+            {
+                key: 'price',
+                header: 'Buy / Sell',
+                render: (p) => (<div>
+                  <span className="font-bold text-[#166534]">{formatINR(p.defaultSellingPrice)}</span>
+                  <p className="text-[11px] text-[#64748B]">Cost: {formatINR(p.purchasePrice)}</p>
+                </div>),
+            },
+            {
+                key: 'meta',
+                header: 'Tax / Shelf',
+                render: (p) => (<span className="text-xs text-[#64748B]">
+                  {p.taxRate}% • {p.shelfLifeDays}d
+                </span>),
+            },
             { key: 'st', header: 'Status', render: (p) => <StatusBadge status={p.isActive ? 'ACTIVE' : 'INACTIVE'}/> },
+            {
+                key: 'act',
+                header: 'Actions',
+                render: (p) => (<div className="flex items-center gap-2">
+                  <button type="button" onClick={() => openEditProduct(p)} className="btn-secondary px-2.5 py-1 text-xs">
+                    <Pencil className="h-3.5 w-3.5"/> Edit
+                  </button>
+                  <button type="button" onClick={() => setDeleteTarget(p)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50">
+                    <Trash2 className="h-3.5 w-3.5"/> Delete
+                  </button>
+                </div>),
+            },
         ]}/>
 
       <Modal open={catOpen} onClose={() => setCatOpen(false)} title="Create Dairy Category">
@@ -158,8 +240,11 @@ export function AdminCatalogPage() {
         </form>
       </Modal>
 
-      <Modal open={prodOpen} onClose={() => setProdOpen(false)} title="Create Master Product" maxWidth="max-w-2xl">
-        <form onSubmit={handleCreateProduct} className="space-y-4">
+      <Modal open={prodOpen} onClose={() => {
+            setProdOpen(false);
+            setEditingProduct(null);
+        }} title={editingProduct ? `Edit Product — ${editingProduct.name}` : 'Create Master Product'} maxWidth="max-w-2xl">
+        <form onSubmit={handleSaveProduct} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label-text">Product Name</label>
@@ -226,11 +311,37 @@ export function AdminCatalogPage() {
             {prodForm.imageUrl && <p className="mt-1 text-xs text-emerald-700">Uploaded: {prodForm.imageUrl}</p>}
           </div>
 
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setProdOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Save Product</button>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F2937]">
+              <input type="checkbox" checked={prodForm.isActive} onChange={(e) => setProdForm({ ...prodForm, isActive: e.target.checked })} className="h-4 w-4 rounded border-[#E5E7EB] text-[#166534]"/>
+              Active (Show in POS &amp; Website)
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#1F2937]">
+              <input type="checkbox" checked={prodForm.isFeatured} onChange={(e) => setProdForm({ ...prodForm, isFeatured: e.target.checked })} className="h-4 w-4 rounded border-[#E5E7EB] text-[#166534]"/>
+              Featured Product
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {editingProduct ? (<button type="button" onClick={() => {
+                const target = editingProduct;
+                setProdOpen(false);
+                setEditingProduct(null);
+                setDeleteTarget(target);
+            }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">
+                <Trash2 className="h-3.5 w-3.5"/> Delete Product
+              </button>) : (<span />)}
+            <div className="flex gap-2">
+              <button type="button" onClick={() => {
+            setProdOpen(false);
+            setEditingProduct(null);
+        }} className="btn-secondary">Cancel</button>
+              <button type="submit" className="btn-primary">{editingProduct ? 'Update Product' : 'Save Product'}</button>
+            </div>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={handleDeleteProduct} loading={deleting} danger title="Delete Product" message={`Are you sure you want to delete "${deleteTarget?.name}" (${deleteTarget?.sku})? Existing historical bills and reports will remain safe.`} confirmLabel="Delete Product"/>
     </div>);
 }

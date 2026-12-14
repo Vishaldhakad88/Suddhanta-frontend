@@ -1,5 +1,6 @@
-import { Eye, Factory, Plus, Store } from 'lucide-react';
+import { Eye, Factory, Plus, Power, Store } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -15,6 +16,8 @@ export function AdminLocationsPage() {
     const [plantOpen, setPlantOpen] = useState(false);
     const [shopOpen, setShopOpen] = useState(false);
     const [inspectData, setInspectData] = useState(null);
+    const [statusTarget, setStatusTarget] = useState(null);
+    const [toggling, setToggling] = useState(false);
     const [plantForm, setPlantForm] = useState({
         name: '',
         code: '',
@@ -91,6 +94,26 @@ export function AdminLocationsPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
+    const handleToggleLocationStatus = async () => {
+        if (!statusTarget)
+            return;
+        setToggling(true);
+        try {
+            const endpoint = statusTarget.type === 'plant'
+                ? `/admin/plants/${statusTarget.item._id}/status`
+                : `/admin/shops/${statusTarget.item._id}/status`;
+            const res = await api.patch(endpoint, { isActive: !statusTarget.item.isActive });
+            dispatch(addToast({ type: 'success', message: res.data.message || 'Status updated' }));
+            setStatusTarget(null);
+            loadLocations();
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setToggling(false);
+        }
+    };
     return (<div className="space-y-8">
       {/* Plants Section */}
       <section className="space-y-4">
@@ -111,6 +134,15 @@ export function AdminLocationsPage() {
             { key: 'cap', header: 'Capacity', render: (p) => `${p.capacityLitresPerDay} L/day` },
             { key: 'phone', header: 'Phone', render: (p) => p.phone },
             { key: 'st', header: 'Status', render: (p) => <StatusBadge status={p.isActive ? 'ACTIVE' : 'INACTIVE'}/> },
+            {
+                key: 'act',
+                header: 'Actions',
+                render: (p) => (<button type="button" onClick={() => setStatusTarget({ type: 'plant', item: p })} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${p.isActive
+                        ? 'border-red-200 text-red-600 hover:bg-red-50'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
+                  <Power className="h-3.5 w-3.5"/> {p.isActive ? 'Deactivate' : 'Activate'}
+                </button>),
+            },
         ]}/>
       </section>
 
@@ -134,10 +166,17 @@ export function AdminLocationsPage() {
             { key: 'st', header: 'Status', render: (s) => <StatusBadge status={s.isActive ? 'ACTIVE' : 'INACTIVE'}/> },
             {
                 key: 'ins',
-                header: 'Inspect',
-                render: (s) => (<button onClick={() => inspectShop(s._id)} className="btn-secondary px-2.5 py-1 text-xs">
-                  <Eye className="h-3.5 w-3.5"/> Open Shop View
-                </button>),
+                header: 'Actions',
+                render: (s) => (<div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => setStatusTarget({ type: 'shop', item: s })} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${s.isActive
+                        ? 'border-red-200 text-red-600 hover:bg-red-50'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
+                    <Power className="h-3.5 w-3.5"/> {s.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                  <button type="button" onClick={() => inspectShop(s._id)} className="btn-secondary px-2.5 py-1 text-xs">
+                    <Eye className="h-3.5 w-3.5"/> Open Shop View
+                  </button>
+                </div>),
             },
         ]}/>
       </section>
@@ -292,5 +331,9 @@ export function AdminLocationsPage() {
             </div>
           </div>)}
       </Modal>
+
+      <ConfirmDialog open={Boolean(statusTarget)} onClose={() => setStatusTarget(null)} onConfirm={handleToggleLocationStatus} loading={toggling} danger={Boolean(statusTarget?.item?.isActive)} title={`${statusTarget?.item?.isActive ? 'Deactivate' : 'Activate'} ${statusTarget?.type === 'plant' ? 'Plant' : 'Shop'}`} message={statusTarget?.item?.isActive
+            ? `Are you sure you want to deactivate "${statusTarget?.item?.name}"? Deactivating will immediately block all staff/admin logins for this ${statusTarget?.type}.`
+            : `Activate "${statusTarget?.item?.name}" so its assigned staff and operations can resume?`} confirmLabel={statusTarget?.item?.isActive ? 'Deactivate' : 'Activate'}/>
     </div>);
 }

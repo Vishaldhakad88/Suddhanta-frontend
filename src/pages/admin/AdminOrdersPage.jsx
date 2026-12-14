@@ -21,7 +21,7 @@ export function AdminOrdersPage() {
         try {
             const [ordRes, shopRes, verRes] = await Promise.all([
                 api.get(`/orders/admin${filterMode === 'unassigned' ? '?unassigned=true' : ''}`),
-                api.get('/admin/shops'),
+                api.get('/admin/shops?activeOnly=true'),
                 api.get('/orders/verifications/list'),
             ]);
             setOrders(ordRes.data.data || []);
