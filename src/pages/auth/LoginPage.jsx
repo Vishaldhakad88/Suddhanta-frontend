@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Lock, Mail } from 'lucide-react';
-import { useEffect } from 'react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
@@ -23,6 +23,7 @@ export function LoginPage() {
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
     const { user, loading, error } = useAppSelector((s) => s.auth);
+    const [showPassword, setShowPassword] = useState(false);
     const { register, handleSubmit, setValue, formState: { errors }, } = useForm({
         resolver: zodResolver(loginSchema),
     });
@@ -78,7 +79,10 @@ export function LoginPage() {
               </div>
               <div className="relative">
                 <Lock className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
-                <input type="password" placeholder="••••••••" className="input-field pl-9" {...register('password')}/>
+                <input type={showPassword ? 'text' : 'password'} placeholder="••••••••" className="input-field pl-9 pr-10" {...register('password')}/>
+                <button type="button" onClick={() => setShowPassword((prev) => !prev)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-2.5 text-[#64748B] hover:text-[#1F2937]">
+                  {showPassword ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
+                </button>
               </div>
               {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>}
             </div>

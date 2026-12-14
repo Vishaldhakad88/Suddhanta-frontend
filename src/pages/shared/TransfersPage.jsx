@@ -29,17 +29,23 @@ export function TransfersPage() {
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
-            const [trRes, prodRes, shopRes] = await Promise.all([
-                api.get('/inventory/transfers'),
-                api.get('/catalog/products?limit=200'),
-                api.get('/admin/shops?activeOnly=true'),
-            ]);
+            const trRes = await api.get('/inventory/transfers');
             setTransfers(trRes.data.data || []);
-            setProducts(prodRes.data.data || []);
-            setShops(shopRes.data.data || []);
-            if (user?.role === 'SUPER_ADMIN') {
-                const pRes = await api.get('/admin/plants?activeOnly=true');
-                setPlants(pRes.data.data || []);
+            if (canDispatch) {
+                const requests = [
+                    api.get('/catalog/products?limit=200'),
+                    api.get('/admin/shops?activeOnly=true'),
+                ];
+                if (user?.role === 'SUPER_ADMIN') {
+                    requests.push(api.get('/admin/plants?activeOnly=true'));
+                }
+                const [prodResult, shopResult, plantResult] = await Promise.allSettled(requests);
+                if (prodResult?.status === 'fulfilled')
+                    setProducts(prodResult.value.data.data || []);
+                if (shopResult?.status === 'fulfilled')
+                    setShops(shopResult.value.data.data || []);
+                if (plantResult?.status === 'fulfilled')
+                    setPlants(plantResult.value.data.data || []);
             }
         }
         catch (err) {
@@ -48,7 +54,7 @@ export function TransfersPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role]);
+    }, [dispatch, user?.role, canDispatch]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -124,8 +130,8 @@ export function TransfersPage() {
                 key: 'items',
                 header: 'Items',
                 render: (t) => (<div className="space-y-0.5 text-xs">
-                {t.items.map((i) => (<p key={i._id}>
-                    {i.productId?.name}: <strong>{i.sentQuantity}</strong> sent
+                {(t.items || []).map((i) => (<p key={i._id}>
+                    <span className="font-medium text-[#1F2937]">{i.productId?.name || 'Product'}</span>: <strong>{i.sentQuantity}</strong> {i.productId?.unit || ''} sent
                     {t.status !== 'DISPATCHED' && ` (${i.receivedQuantity} rcvd)`}
                   </p>))}
               </div>),
@@ -204,26 +210,26 @@ export function TransfersPage() {
         {receiveTarget && (<form onSubmit={handleReceive} className="space-y-4">
             {receiveTarget.items.map((i) => (<div key={i._id} className="rounded-lg border border-[#E5E7EB] p-3">
                 <p className="font-semibold text-[#1F2937]">
-                  {i.productId?.name} <span className="text-xs text-[#64748B]">(Sent: {i.sentQuantity})</span>
+                  {i.productId?.name || 'Product'} <span className="text-xs text-[#64748B]">(Sent: {i.sentQuantity} {i.productId?.unit || ''})</span>
                 </p>
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   <div>
                     <label className="label-text">Received</label>
-                    <input type="number" min="0" max={i.sentQuantity} value={receiveInputs[i._id]?.received ?? i.sentQuantity} onChange={(e) => setReceiveInputs({
+                    <input type="number" step="any" min="0" max={i.sentQuantity} value={receiveInputs[i._id]?.received ?? i.sentQuantity} onChange={(e) => setReceiveInputs({
                     ...receiveInputs,
                     [i._id]: { ...receiveInputs[i._id], received: Number(e.target.value) },
                 })} className="input-field"/>
                   </div>
                   <div>
                     <label className="label-text">Damaged</label>
-                    <input type="number" min="0" value={receiveInputs[i._id]?.damaged ?? 0} onChange={(e) => setReceiveInputs({
+                    <input type="number" step="any" min="0" value={receiveInputs[i._id]?.damaged ?? 0} onChange={(e) => setReceiveInputs({
                     ...receiveInputs,
                     [i._id]: { ...receiveInputs[i._id], damaged: Number(e.target.value) },
                 })} className="input-field"/>
                   </div>
                   <div>
                     <label className="label-text">Shortage</label>
-                    <input type="number" min="0" value={receiveInputs[i._id]?.shortage ?? 0} onChange={(e) => setReceiveInputs({
+                    <input type="number" step="any" min="0" value={receiveInputs[i._id]?.shortage ?? 0} onChange={(e) => setReceiveInputs({
                     ...receiveInputs,
                     [i._id]: { ...receiveInputs[i._id], shortage: Number(e.target.value) },
                 })} className="input-field"/>
