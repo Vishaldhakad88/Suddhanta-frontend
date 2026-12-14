@@ -1,4 +1,4 @@
-const CACHE_NAME = "suddhanta-pwa-v1";
+const CACHE_NAME = "suddhanta-pwa-v2";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/logo.png",
@@ -34,7 +34,13 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/socket.io")
+    url.pathname.startsWith("/socket.io") ||
+    url.pathname.startsWith("/src/") ||
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/node_modules/") ||
+    url.pathname.endsWith(".jsx") ||
+    url.pathname.endsWith(".tsx") ||
+    url.pathname.endsWith(".ts")
   ) {
     return;
   }
@@ -43,6 +49,11 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request).catch(() => caches.match("/index.html"))
     );
+    return;
+  }
+
+  const isStaticAsset = STATIC_ASSETS.includes(url.pathname) || url.pathname.startsWith("/assets/");
+  if (!isStaticAsset) {
     return;
   }
 
