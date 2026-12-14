@@ -1,4 +1,4 @@
-import { Download, IndianRupee, Plus, Search } from 'lucide-react';
+import { Download, IndianRupee, MessageCircle, Plus, Search } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
@@ -6,7 +6,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
-import { formatDateTime, formatINR } from '../../utils/format';
+import { buildWhatsAppLedgerUrl, formatDateTime, formatINR } from '../../utils/format';
 export function CustomerLedgerPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
@@ -21,6 +21,7 @@ export function CustomerLedgerPage() {
     const [ledgerData, setLedgerData] = useState(null);
     const [payOpen, setPayOpen] = useState(false);
     const [payForm, setPayForm] = useState({ amount: '', paymentMethod: 'CASH', note: '' });
+    const [sharingId, setSharingId] = useState(null);
     const loadCustomers = useCallback(async () => {
         setLoading(true);
         try {
@@ -103,6 +104,38 @@ export function CustomerLedgerPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
+    const sendWhatsAppDirect = async (customer) => {
+        setSharingId(customer._id);
+        const waTab = window.open('about:blank', '_blank');
+        try {
+            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
+            const res = await api.get(`/customers/${customer._id}/ledger${shopParam}`);
+            const data = res.data.data;
+            const url = buildWhatsAppLedgerUrl({
+                phone: customer.phone,
+                customerName: customer.name,
+                shopName: user?.shop?.name || '',
+                totalPurchase: data?.summary?.totalPurchase ?? 0,
+                totalPaid: data?.summary?.totalPaid ?? 0,
+                outstanding: data?.summary?.outstanding ?? customer.outstandingBalance ?? 0,
+                entries: data?.entries || [],
+            });
+            if (waTab) {
+                waTab.location.href = url;
+            }
+            else {
+                window.open(url, '_blank', 'noopener,noreferrer');
+            }
+        }
+        catch (err) {
+            if (waTab)
+                waTab.close();
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setSharingId(null);
+        }
+    };
     const downloadPdf = async (custId) => {
         try {
             const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
@@ -160,9 +193,12 @@ export function CustomerLedgerPage() {
             {
                 key: 'act',
                 header: 'Actions',
-                render: (c) => (<div className="flex items-center gap-2">
-                <button onClick={() => openLedger(c)} className="btn-secondary px-2.5 py-1 text-xs">
+                render: (c) => (<div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => openLedger(c)} className="btn-secondary px-2.5 py-1 text-xs">
                   View Ledger
+                </button>
+                <button type="button" disabled={sharingId === c._id} onClick={() => sendWhatsAppDirect(c)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#166534] hover:bg-emerald-100 disabled:opacity-50" title="Send Udhar & History on WhatsApp">
+                  <MessageCircle className="h-3.5 w-3.5"/> {sharingId === c._id ? 'Opening...' : 'WhatsApp'}
                 </button>
               </div>),
             },
@@ -190,6 +226,17 @@ export function CustomerLedgerPage() {
             </div>
 
             <div className="flex flex-wrap justify-end gap-2">
+              <a href={buildWhatsAppLedgerUrl({
+                phone: activeCustomer.phone,
+                customerName: activeCustomer.name,
+                shopName: user?.shop?.name || '',
+                totalPurchase: ledgerData.summary.totalPurchase,
+                totalPaid: ledgerData.summary.totalPaid,
+                outstanding: ledgerData.summary.outstanding,
+                entries: ledgerData.entries,
+            })} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-2 text-xs font-semibold text-[#166534] hover:bg-emerald-100">
+                <MessageCircle className="h-4 w-4"/> WhatsApp Statement
+              </a>
               <button onClick={() => downloadPdf(activeCustomer._id)} className="btn-secondary text-xs">
                 <Download className="h-4 w-4"/> PDF Statement
               </button>
