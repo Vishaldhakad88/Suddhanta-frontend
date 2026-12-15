@@ -45,14 +45,14 @@ export function PlantDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Total Milk Collection" value={`${data.totalMilkCollection} L`} subtitle={`Today: ${data.todayMilkCollection} L`} icon={<Droplets className="h-5 w-5"/>}/>
-        <StatCard title="Raw Milk Stock" value={`${data.rawMilkStock} L`} subtitle="Available for processing" icon={<Droplets className="h-5 w-5"/>} accent="amber"/>
-        <StatCard title="Production Output" value={`${data.totalProductionQuantity} units`} subtitle={`Today: ${data.todayProductionQuantity} units`} icon={<Factory className="h-5 w-5"/>}/>
-        <StatCard title="Finished Product Stock" value={data.finishedProductStock} subtitle={`Value: ${formatINR(data.finishedStockValue)}`} icon={<Package className="h-5 w-5"/>}/>
-        <StatCard title="Today's Purchase" value={formatINR(data.todayPurchase)} icon={<ShoppingCart className="h-5 w-5"/>}/>
-        <StatCard title="Total Plant Expenses" value={formatINR(data.totalExpenses)} icon={<ShoppingCart className="h-5 w-5"/>} accent="red"/>
-        <StatCard title="Plant Cash Gala" value={formatINR(data.cashGala)} icon={<Banknote className="h-5 w-5"/>}/>
-        <StatCard title="Plant Online Gala" value={formatINR(data.onlineGala)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>
+        <StatCard to="/plant/milk" title="Total Milk Collection" value={`${data.totalMilkCollection} L`} subtitle={`Today: ${data.todayMilkCollection} L`} icon={<Droplets className="h-5 w-5"/>}/>
+        <StatCard to="/plant/milk" title="Raw Milk Stock" value={`${data.rawMilkStock} L`} subtitle="Available for processing" icon={<Droplets className="h-5 w-5"/>} accent="amber"/>
+        <StatCard to="/plant/production" title="Production Output" value={`${data.totalProductionQuantity} units`} subtitle={`Today: ${data.todayProductionQuantity} units`} icon={<Factory className="h-5 w-5"/>}/>
+        <StatCard to="/plant/inventory" title="Finished Product Stock" value={data.finishedProductStock} subtitle={`Value: ${formatINR(data.finishedStockValue)}`} icon={<Package className="h-5 w-5"/>}/>
+        <StatCard to="/plant/purchases" title="Today's Purchase" value={formatINR(data.todayPurchase)} icon={<ShoppingCart className="h-5 w-5"/>}/>
+        <StatCard to="/plant/expenses" title="Total Plant Expenses" value={formatINR(data.totalExpenses)} icon={<ShoppingCart className="h-5 w-5"/>} accent="red"/>
+        <StatCard to="/plant/gala" title="Plant Cash Gala" value={formatINR(data.cashGala)} icon={<Banknote className="h-5 w-5"/>}/>
+        <StatCard to="/plant/gala" title="Plant Online Gala" value={formatINR(data.onlineGala)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>
       </div>
     </div>);
 }

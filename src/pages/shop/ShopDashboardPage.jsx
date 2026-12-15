@@ -43,18 +43,18 @@ export function ShopDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Today's Total Sales" value={formatINR(data.todaysTotalSales)} icon={<TrendingUp className="h-5 w-5"/>}/>
-        <StatCard title="Counter Sales (Today)" value={formatINR(data.counterSales)} icon={<ShoppingBag className="h-5 w-5"/>}/>
-        <StatCard title="Online Sales (Today)" value={formatINR(data.onlineSales)} icon={<Package className="h-5 w-5"/>}/>
-        <StatCard title="Daily Profit Summary" value={formatINR(data.dailyProfitSummary)} icon={<IndianRupee className="h-5 w-5"/>}/>
-        <StatCard title="Cash Gala Balance" value={formatINR(data.cashCollection)} icon={<Banknote className="h-5 w-5"/>}/>
-        <StatCard title="Online Gala Balance" value={formatINR(data.onlineCollection)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>
-        <StatCard title="Available Stock Units" value={data.availableStock} icon={<Package className="h-5 w-5"/>}/>
-        <StatCard title="Customer Outstanding" value={formatINR(data.customerOutstanding)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
-        <StatCard title="Total Orders" value={data.totalOrders} icon={<ShoppingBag className="h-5 w-5"/>}/>
-        <StatCard title="Pending Orders" value={data.pendingOrders} icon={<Clock className="h-5 w-5"/>} accent="amber"/>
-        <StatCard title="Completed Orders" value={data.completedOrders} icon={<CheckCircle className="h-5 w-5"/>}/>
-        <StatCard title="Total Expenses" value={formatINR(data.totalExpenses)} icon={<IndianRupee className="h-5 w-5"/>} accent="slate"/>
+        <StatCard to="/shop/reports" title="Today's Total Sales" value={formatINR(data.todaysTotalSales)} icon={<TrendingUp className="h-5 w-5"/>}/>
+        <StatCard to="/shop/sales" title="Counter Sales (Today)" value={formatINR(data.counterSales)} icon={<ShoppingBag className="h-5 w-5"/>}/>
+        <StatCard to="/shop/orders" title="Online Sales (Today)" value={formatINR(data.onlineSales)} icon={<Package className="h-5 w-5"/>}/>
+        <StatCard to="/shop/reports" title="Daily Profit Summary" value={formatINR(data.dailyProfitSummary)} icon={<IndianRupee className="h-5 w-5"/>}/>
+        <StatCard to="/shop/gala" title="Cash Gala Balance" value={formatINR(data.cashCollection)} icon={<Banknote className="h-5 w-5"/>}/>
+        <StatCard to="/shop/gala" title="Online Gala Balance" value={formatINR(data.onlineCollection)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>
+        <StatCard to="/shop/inventory" title="Available Stock Units" value={data.availableStock} icon={<Package className="h-5 w-5"/>}/>
+        <StatCard to="/shop/customers" title="Customer Outstanding" value={formatINR(data.customerOutstanding)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
+        <StatCard to="/shop/orders" title="Total Orders" value={data.totalOrders} icon={<ShoppingBag className="h-5 w-5"/>}/>
+        <StatCard to="/shop/orders" title="Pending Orders" value={data.pendingOrders} icon={<Clock className="h-5 w-5"/>} accent="amber"/>
+        <StatCard to="/shop/orders" title="Completed Orders" value={data.completedOrders} icon={<CheckCircle className="h-5 w-5"/>}/>
+        <StatCard to="/shop/expenses" title="Total Expenses" value={formatINR(data.totalExpenses)} icon={<IndianRupee className="h-5 w-5"/>} accent="slate"/>
       </div>
     </div>);
 }

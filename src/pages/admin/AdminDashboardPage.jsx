@@ -43,20 +43,20 @@ export function AdminDashboardPage() {
 
       {/* KPI Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Today's Total Sales" value={formatINR(kpis.todaysTotalSales)} icon={<TrendingUp className="h-5 w-5"/>}/>
-        <StatCard title="Counter Sales (Today)" value={formatINR(kpis.counterSales)} icon={<ShoppingBag className="h-5 w-5"/>}/>
-        <StatCard title="Online Sales (Today)" value={formatINR(kpis.onlineSales)} icon={<Package className="h-5 w-5"/>}/>
-        <StatCard title="Outstanding Udhar" value={formatINR(kpis.outstandingCustomerBalance)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
+        <StatCard to="/admin/reports" title="Today's Total Sales" value={formatINR(kpis.todaysTotalSales)} icon={<TrendingUp className="h-5 w-5"/>}/>
+        <StatCard to="/admin/sales" title="Counter Sales (Today)" value={formatINR(kpis.counterSales)} icon={<ShoppingBag className="h-5 w-5"/>}/>
+        <StatCard to="/admin/orders" title="Online Sales (Today)" value={formatINR(kpis.onlineSales)} icon={<Package className="h-5 w-5"/>}/>
+        <StatCard to="/admin/customers" title="Outstanding Udhar" value={formatINR(kpis.outstandingCustomerBalance)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
 
-        <StatCard title="Total Cash Gala" value={formatINR(kpis.cashCollection)} icon={<Banknote className="h-5 w-5"/>}/>
-        <StatCard title="Total Online Gala" value={formatINR(kpis.onlineCollection)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>
-        <StatCard title="Total Expenses" value={formatINR(kpis.totalExpenses)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
-        <StatCard title="Total Purchases" value={formatINR(kpis.totalPurchase)} icon={<Building2 className="h-5 w-5"/>} accent="slate"/>
+        <StatCard to="/admin/gala" title="Total Cash Gala" value={formatINR(kpis.cashCollection)} icon={<Banknote className="h-5 w-5"/>}/>
+        <StatCard to="/admin/gala" title="Total Online Gala" value={formatINR(kpis.onlineCollection)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>
+        <StatCard to="/admin/expenses" title="Total Expenses" value={formatINR(kpis.totalExpenses)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
+        <StatCard to="/admin/purchases" title="Total Purchases" value={formatINR(kpis.totalPurchase)} icon={<Building2 className="h-5 w-5"/>} accent="slate"/>
 
-        <StatCard title="Total Plants" value={kpis.totalPlants} icon={<Factory className="h-5 w-5"/>}/>
-        <StatCard title="Total Shops" value={kpis.totalShops} icon={<Store className="h-5 w-5"/>}/>
-        <StatCard title="Staff / Customers" value={`${kpis.totalStaff} / ${kpis.totalCustomers}`} icon={<Users className="h-5 w-5"/>}/>
-        <StatCard title="Production / Stock" value={`${kpis.totalProduction} / ${kpis.availableStock}`} subtitle="Total produced / on hand" icon={<Package className="h-5 w-5"/>}/>
+        <StatCard to="/admin/locations" title="Total Plants" value={kpis.totalPlants} icon={<Factory className="h-5 w-5"/>}/>
+        <StatCard to="/admin/locations" title="Total Shops" value={kpis.totalShops} icon={<Store className="h-5 w-5"/>}/>
+        <StatCard to="/admin/staff" title="Staff / Customers" value={`${kpis.totalStaff} / ${kpis.totalCustomers}`} icon={<Users className="h-5 w-5"/>}/>
+        <StatCard to="/admin/production" title="Production / Stock" value={`${kpis.totalProduction} / ${kpis.availableStock}`} subtitle="Total produced / on hand" icon={<Package className="h-5 w-5"/>}/>
       </div>
 
       {/* Charts */}
