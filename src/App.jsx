@@ -202,12 +202,12 @@ export function App() {
             </ProtectedRoute>}/>
         <Route path="/admin/settings" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
               <DashboardLayout title="Business Settings" navItems={ADMIN_NAV}>
-                <AdminSettingsAndLogsPage initialTab="settings"/>
+                <AdminSettingsAndLogsPage key="settings" initialTab="settings"/>
               </DashboardLayout>
             </ProtectedRoute>}/>
         <Route path="/admin/audit-logs" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
               <DashboardLayout title="Security Audit Logs" navItems={ADMIN_NAV}>
-                <AdminSettingsAndLogsPage initialTab="logs"/>
+                <AdminSettingsAndLogsPage key="logs" initialTab="logs"/>
               </DashboardLayout>
             </ProtectedRoute>}/>
 

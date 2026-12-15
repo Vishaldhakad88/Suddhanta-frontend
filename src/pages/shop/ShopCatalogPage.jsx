@@ -2,10 +2,12 @@ import { Save } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { api, getApiErrorMessage } from '../../services/api';
-import { useAppDispatch } from '../../store/store';
+import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { formatINR } from '../../utils/format';
 export function ShopCatalogPage() {
+    const { user } = useAppSelector((s) => s.auth);
+    const canEditPrice = ['SUPER_ADMIN', 'SHOP_ADMIN'].includes(user?.role || '');
     const dispatch = useAppDispatch();
     const [products, setProducts] = useState([]);
     const [prices, setPrices] = useState({});
@@ -68,12 +70,14 @@ export function ShopCatalogPage() {
             {
                 key: 'ovr',
                 header: 'Shop Selling Price (₹)',
-                render: (p) => (<div className="flex items-center gap-2">
+                render: (p) => canEditPrice ? (<div className="flex items-center gap-2">
                 <input type="number" step="0.5" min="0" value={prices[p._id] || ''} onChange={(e) => setPrices({ ...prices, [p._id]: e.target.value })} className="input-field w-28"/>
                 <button onClick={() => saveOverride(p._id)} className="btn-primary px-2.5 py-1.5 text-xs">
                   <Save className="h-3.5 w-3.5"/> Save
                 </button>
-              </div>),
+              </div>) : (<span className="font-semibold text-[#1F2937]">
+                {formatINR(p.sellingPrice ?? p.defaultSellingPrice)} <span className="text-[11px] font-normal text-[#64748B]">(Admin only)</span>
+              </span>),
             },
         ]}/>
     </div>);

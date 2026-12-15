@@ -23,18 +23,21 @@ export function ShopOrdersPage() {
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
-            const [ordRes, verRes, staffRes] = await Promise.all([
+            const [ordRes, verRes, staffRes] = await Promise.allSettled([
                 api.get('/orders/shop'),
                 api.get('/orders/verifications/list'),
                 api.get('/admin/users?limit=100'),
             ]);
-            setOrders(ordRes.data.data || []);
-            setVerifications(verRes.data.data || []);
-            const allStaff = (staffRes.data.data || []);
-            setDeliveryBoys(allStaff.filter((u) => u.role === 'DELIVERY_BOY' && u.isActive));
-        }
-        catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            if (ordRes.status === 'fulfilled')
+                setOrders(ordRes.value.data.data || []);
+            else
+                dispatch(addToast({ type: 'error', message: getApiErrorMessage(ordRes.reason) }));
+            if (verRes.status === 'fulfilled')
+                setVerifications(verRes.value.data.data || []);
+            if (staffRes.status === 'fulfilled') {
+                const allStaff = (staffRes.value.data.data || []);
+                setDeliveryBoys(allStaff.filter((u) => u.role === 'DELIVERY_BOY' && u.isActive));
+            }
         }
         finally {
             setLoading(false);

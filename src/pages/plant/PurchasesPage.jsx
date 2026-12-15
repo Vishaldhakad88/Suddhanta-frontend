@@ -32,22 +32,27 @@ export function PurchasesPage() {
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
-            const [purRes, supRes, prodRes] = await Promise.all([
+            const requests = [
                 api.get('/plant/purchases'),
                 api.get('/plant/suppliers'),
                 api.get('/catalog/products?limit=200'),
-            ]);
-            setPurchases(purRes.data.data || []);
-            setSuppliers(supRes.data.data || []);
-            setProducts(prodRes.data.data || []);
+            ];
             if (user?.role === 'SUPER_ADMIN') {
-                const [pRes, sRes] = await Promise.all([api.get('/admin/plants'), api.get('/admin/shops')]);
-                setPlants(pRes.data.data || []);
-                setShops(sRes.data.data || []);
+                requests.push(api.get('/admin/plants?activeOnly=true'), api.get('/admin/shops?activeOnly=true'));
             }
-        }
-        catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            const [purRes, supRes, prodRes, pRes, sRes] = await Promise.allSettled(requests);
+            if (purRes.status === 'fulfilled')
+                setPurchases(purRes.value.data.data || []);
+            else
+                dispatch(addToast({ type: 'error', message: getApiErrorMessage(purRes.reason) }));
+            if (supRes.status === 'fulfilled')
+                setSuppliers(supRes.value.data.data || []);
+            if (prodRes.status === 'fulfilled')
+                setProducts(prodRes.value.data.data || []);
+            if (pRes?.status === 'fulfilled')
+                setPlants(pRes.value.data.data || []);
+            if (sRes?.status === 'fulfilled')
+                setShops(sRes.value.data.data || []);
         }
         finally {
             setLoading(false);

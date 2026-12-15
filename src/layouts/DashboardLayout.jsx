@@ -11,7 +11,7 @@ import {
   Store,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useSocket } from '../hooks/useSocket';
 import { api } from '../services/api';
@@ -44,6 +44,37 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
     () => isPushSupported() && Notification.permission === 'granted'
   );
   const [pushBusy, setPushBusy] = useState(false);
+  const desktopNotifRef = useRef(null);
+  const mobileNotifBtnRef = useRef(null);
+  const mobileNotifSheetRef = useRef(null);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const handleOutsideClick = (event) => {
+      const target = event.target;
+      if (
+        desktopNotifRef.current?.contains(target) ||
+        mobileNotifBtnRef.current?.contains(target) ||
+        mobileNotifSheetRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setNotifOpen(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [notifOpen]);
 
   useEffect(() => {
     const onReady = () => setCanInstall(Boolean(window.__sdInstallPrompt));
@@ -151,7 +182,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           <p className="truncate text-xs text-emerald-100/80">{locationLabel}</p>
         </div>
 
-        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+        <nav className="sidebar-scroll min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
@@ -195,6 +226,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           <div className="flex items-center gap-3">
             {canInstall && (
               <button
+                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={handleInstallApp}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#134E2A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0F3D21]"
@@ -204,7 +236,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
               </button>
             )}
 
-            <div className="relative">
+            <div ref={desktopNotifRef} className="relative">
               <button
                 onClick={() => {
                   setNotifOpen(!notifOpen);
@@ -277,6 +309,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <button
+                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open Menu"
@@ -307,6 +340,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
                 </button>
               )}
               <button
+                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={() => {
                   setNotifOpen(!notifOpen);
@@ -357,7 +391,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
 
         {/* Mobile Notification Sheet */}
         {notifOpen && (
-          <div className="fixed inset-x-3 top-28 z-50 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl lg:hidden">
+          <div ref={mobileNotifSheetRef} className="fixed inset-x-3 top-28 z-50 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-2xl lg:hidden">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] px-4 py-3">
               <span className="text-xs font-bold uppercase text-[#64748B]">Notifications</span>
               <div className="flex items-center gap-2">
@@ -446,6 +480,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
                 <p className="text-xs text-[#64748B]">{user?.role?.replace(/_/g, ' ')} • {locationLabel}</p>
               </div>
               <button
+                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={() => setLauncherOpen(false)}
                 className="rounded-full bg-[#F3F5F8] p-2 text-[#64748B]"

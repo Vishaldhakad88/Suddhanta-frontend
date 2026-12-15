@@ -133,6 +133,9 @@ export function DeliveryDashboardPage() {
           <div>
             <label className="label-text">Customer Delivery OTP</label>
             <input required value={deliveryOtp} onChange={(e) => setDeliveryOtp(e.target.value)} className="input-field font-mono text-lg tracking-widest" placeholder="Enter 6-digit OTP"/>
+            <p className="mt-1 text-[11px] text-[#64748B]">
+              Customer ko unke Website → My Account → My Orders me dikhne wala 6-digit Delivery OTP pooch kar dalein.
+            </p>
           </div>
           {otpTarget?.orderId?.paymentMethod === 'COD' && (<div>
               <label className="label-text">Cash Collected (₹)</label>
