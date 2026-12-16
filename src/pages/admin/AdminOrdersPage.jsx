@@ -6,11 +6,13 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
-import { formatDateTime, formatINR } from '../../utils/format';
+import { formatDateTime, formatINR, resolveAssetUrl } from '../../utils/format';
 export function AdminOrdersPage() {
     const dispatch = useAppDispatch();
     const [filterMode, setFilterMode] = useState('unassigned');
     const [orders, setOrders] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [shops, setShops] = useState([]);
     const [verifications, setVerifications] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -20,11 +22,12 @@ export function AdminOrdersPage() {
         setLoading(true);
         try {
             const [ordRes, shopRes, verRes] = await Promise.all([
-                api.get(`/orders/admin${filterMode === 'unassigned' ? '?unassigned=true' : ''}`),
+                api.get(`/orders/admin?page=${page}&limit=20${filterMode === 'unassigned' ? '&unassigned=true' : ''}`),
                 api.get('/admin/shops?activeOnly=true'),
                 api.get('/orders/verifications/list'),
             ]);
             setOrders(ordRes.data.data || []);
+            setTotalPages(ordRes.data.meta?.totalPages || 1);
             setShops(shopRes.data.data || []);
             setVerifications(verRes.data.data || []);
         }
@@ -34,7 +37,7 @@ export function AdminOrdersPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, filterMode]);
+    }, [dispatch, filterMode, page]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -72,19 +75,19 @@ export function AdminOrdersPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setFilterMode('unassigned')} className={filterMode === 'unassigned' ? 'btn-primary' : 'btn-secondary'}>
+          <button onClick={() => { setFilterMode('unassigned'); setPage(1); }} className={filterMode === 'unassigned' ? 'btn-primary' : 'btn-secondary'}>
             Unassigned Queue
           </button>
-          <button onClick={() => setFilterMode('all')} className={filterMode === 'all' ? 'btn-primary' : 'btn-secondary'}>
+          <button onClick={() => { setFilterMode('all'); setPage(1); }} className={filterMode === 'all' ? 'btn-primary' : 'btn-secondary'}>
             All Online Orders
           </button>
-          <button onClick={() => setFilterMode('verifications')} className={filterMode === 'verifications' ? 'btn-primary' : 'btn-secondary'}>
+          <button onClick={() => { setFilterMode('verifications'); setPage(1); }} className={filterMode === 'verifications' ? 'btn-primary' : 'btn-secondary'}>
             <ShieldCheck className="h-4 w-4"/> UPI Verifications ({verifications.filter((v) => v.status === 'SUBMITTED').length})
           </button>
         </div>
       </div>
 
-      {filterMode !== 'verifications' ? (<DataTable loading={loading} data={orders} emptyMessage={filterMode === 'unassigned' ? 'No unassigned orders in queue!' : 'No online orders found.'} columns={[
+      {filterMode !== 'verifications' ? (<DataTable loading={loading} data={orders} page={page} totalPages={totalPages} onPageChange={setPage} emptyMessage={filterMode === 'unassigned' ? 'No unassigned orders in queue!' : 'No online orders found.'} columns={[
                 {
                     key: 'ord',
                     header: 'Order #',
@@ -151,7 +154,21 @@ export function AdminOrdersPage() {
             ]}/>) : (<DataTable loading={loading} data={verifications} columns={[
                 { key: 'ord', header: 'Order #', render: (v) => <span className="font-mono font-bold">{v.orderId?.orderNumber || '-'}</span> },
                 { key: 'utr', header: 'UTR #', render: (v) => <span className="font-mono">{v.utrNumber}</span> },
-                { key: 'amt', header: 'Expected Amt', render: (v) => formatINR(v.expectedAmount) },
+                {
+                    key: 'amt',
+                    header: 'Amount',
+                    render: (v) => (<div className="text-xs">
+                      <p className="font-bold text-[#14532D]">{formatINR(v.expectedAmount)}</p>
+                      {v.submittedAmount !== undefined && Number(v.submittedAmount) !== Number(v.expectedAmount) && (<p className="text-amber-700">Submitted: {formatINR(v.submittedAmount)}</p>)}
+                    </div>),
+                },
+                {
+                    key: 'proof',
+                    header: 'Screenshot',
+                    render: (v) => v.screenshotUrl ? (<a href={resolveAssetUrl(v.screenshotUrl)} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#166534] underline">
+                        View Proof
+                      </a>) : (<span className="text-xs text-[#64748B]">-</span>),
+                },
                 { key: 'st', header: 'Status', render: (v) => <StatusBadge status={v.status}/> },
                 {
                     key: 'act',

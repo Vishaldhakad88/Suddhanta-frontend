@@ -11,6 +11,8 @@ export function TransfersPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
     const [transfers, setTransfers] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [loading, setLoading] = useState(true);
     const [plants, setPlants] = useState([]);
     const [shops, setShops] = useState([]);
@@ -18,19 +20,21 @@ export function TransfersPage() {
     const [dispatchOpen, setDispatchOpen] = useState(false);
     const [receiveTarget, setReceiveTarget] = useState(null);
     const [receiveInputs, setReceiveInputs] = useState({});
-    const [form, setForm] = useState({
+    const getBlankTransferForm = () => ({
         fromPlantId: user?.plantId || '',
         toShopId: '',
         notes: '',
         items: [{ productId: '', quantity: '10' }],
     });
+    const [form, setForm] = useState(getBlankTransferForm);
     const canDispatch = ['SUPER_ADMIN', 'PLANT_ADMIN', 'PLANT_STAFF'].includes(user?.role || '');
     const canReceive = ['SUPER_ADMIN', 'SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
-            const trRes = await api.get('/inventory/transfers');
+            const trRes = await api.get(`/inventory/transfers?page=${page}&limit=20`);
             setTransfers(trRes.data.data || []);
+            setTotalPages(trRes.data.meta?.totalPages || 1);
             if (canDispatch) {
                 const requests = [
                     api.get('/catalog/products?limit=200'),
@@ -54,7 +58,7 @@ export function TransfersPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role, canDispatch]);
+    }, [dispatch, user?.role, canDispatch, page]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -69,6 +73,7 @@ export function TransfersPage() {
             });
             dispatch(addToast({ type: 'success', message: 'Transfer challan dispatched from plant' }));
             setDispatchOpen(false);
+            setForm(getBlankTransferForm());
             loadData();
         }
         catch (err) {
@@ -110,12 +115,12 @@ export function TransfersPage() {
           <h2 className="text-lg font-bold text-[#1F2937]">Plant-to-Shop Stock Transfers</h2>
           <p className="text-xs text-[#64748B]">Track challans dispatched from manufacturing plants and shop receiving logs.</p>
         </div>
-        {canDispatch && (<button onClick={() => setDispatchOpen(true)} className="btn-primary">
+        {canDispatch && (<button onClick={() => { setForm(getBlankTransferForm()); setDispatchOpen(true); }} className="btn-primary">
             <Truck className="h-4 w-4"/> Dispatch New Transfer
           </button>)}
       </div>
 
-      <DataTable loading={loading} data={transfers} columns={[
+      <DataTable loading={loading} data={transfers} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
             {
                 key: 'challan',
                 header: 'Challan #',
@@ -140,8 +145,8 @@ export function TransfersPage() {
             {
                 key: 'action',
                 header: 'Action',
-                render: (t) => canReceive && t.status === 'DISPATCHED' ? (<button onClick={() => openReceiveModal(t)} className="btn-primary px-3 py-1.5 text-xs">
-                  <PackageCheck className="h-3.5 w-3.5"/> Receive Stock
+                render: (t) => canReceive && ['DISPATCHED', 'PARTIAL_RECEIVED'].includes(t.status) ? (<button onClick={() => openReceiveModal(t)} className="btn-primary px-3 py-1.5 text-xs">
+                  <PackageCheck className="h-3.5 w-3.5"/> {t.status === 'PARTIAL_RECEIVED' ? 'Receive Remaining' : 'Receive Stock'}
                 </button>) : (<span className="text-xs text-[#64748B]">
                   {t.receivedAt ? `Rcvd ${formatDateTime(t.receivedAt)}` : 'In Transit'}
                 </span>),
@@ -177,17 +182,19 @@ export function TransfersPage() {
             <div className="space-y-2">
               {form.items.map((item, idx) => (<div key={idx} className="grid grid-cols-3 gap-2">
                   <select required value={item.productId} onChange={(e) => {
-                const next = [...form.items];
-                next[idx].productId = e.target.value;
-                setForm({ ...form, items: next });
+                setForm((prev) => ({
+                    ...prev,
+                    items: prev.items.map((row, i) => i === idx ? { ...row, productId: e.target.value } : row),
+                }));
             }} className="input-field col-span-2">
                     <option value="">Select Product...</option>
                     {products.map((p) => (<option key={p._id} value={p._id}>{p.name} ({p.unit})</option>))}
                   </select>
                   <input type="number" step="0.01" min="0.1" required value={item.quantity} onChange={(e) => {
-                const next = [...form.items];
-                next[idx].quantity = e.target.value;
-                setForm({ ...form, items: next });
+                setForm((prev) => ({
+                    ...prev,
+                    items: prev.items.map((row, i) => i === idx ? { ...row, quantity: e.target.value } : row),
+                }));
             }} className="input-field" placeholder="Qty"/>
                 </div>))}
             </div>

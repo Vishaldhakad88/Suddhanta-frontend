@@ -32,6 +32,15 @@ export function CheckoutPage() {
     const [utrNumber, setUtrNumber] = useState('');
     const [screenshotUrl, setScreenshotUrl] = useState('');
     useEffect(() => {
+        if (user) {
+            setNewAddr((prev) => ({
+                ...prev,
+                fullName: prev.fullName || user.name || '',
+                phone: prev.phone || user.phone || '',
+            }));
+        }
+    }, [user]);
+    useEffect(() => {
         api.get('/catalog/settings').then((r) => setSettings(r.data.data));
         if (user?.role === 'CUSTOMER') {
             api.get('/customers/me/addresses').then((r) => {
@@ -54,6 +63,17 @@ export function CheckoutPage() {
             <Link to="/login" className="btn-primary">Login</Link>
             <Link to="/register" className="btn-secondary">Register</Link>
           </div>
+        </div>
+      </div>);
+    }
+    if (user.role !== 'CUSTOMER') {
+        return (<div className="mx-auto max-w-lg px-4 py-14 text-center">
+        <div className="card space-y-4 p-6">
+          <h2 className="text-xl font-bold text-[#14532D]">Customer Account Required</h2>
+          <p className="text-sm text-[#64748B]">
+            You are currently signed in as <strong>{user.role.replace(/_/g, ' ')}</strong>. Online storefront orders can only be placed with a Customer account.
+          </p>
+          <Link to="/" className="btn-primary inline-flex">Back to Storefront</Link>
         </div>
       </div>);
     }
@@ -132,7 +152,8 @@ export function CheckoutPage() {
       </div>);
     }
     const subtotal = cartItems.reduce((s, i) => s + i.price * i.quantity, 0);
-    const tax = cartItems.reduce((s, i) => s + (i.price * i.quantity * (i.taxRate || 0)) / 100, 0);
+    const taxEnabled = settings?.taxEnabled !== false;
+    const tax = taxEnabled ? cartItems.reduce((s, i) => s + (i.price * i.quantity * (i.taxRate || 0)) / 100, 0) : 0;
     const freeAbove = settings?.freeDeliveryThreshold ?? 500;
     const deliveryCharge = fulfillmentType === 'DELIVERY' ? (subtotal >= freeAbove ? 0 : settings?.defaultDeliveryCharge ?? 20) : 0;
     const total = subtotal + tax + deliveryCharge;

@@ -51,24 +51,24 @@ export function ForgotPasswordPage() {
         </div>
         <h2 className="mt-4 text-lg font-bold">Password Recovery</h2>
 
-        {step === 'request' && (<form onSubmit={handleRequest} className="mt-4 space-y-4">
+        {step === 'request' && (<form onSubmit={handleRequest} autoComplete="off" className="mt-4 space-y-4">
             <div>
               <label className="label-text">Account Email</label>
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" placeholder="Enter your registered email"/>
+              <input type="email" autoComplete="off" required value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" placeholder="Enter your registered email"/>
             </div>
             <button type="submit" disabled={loading} className="btn-primary w-full">
               {loading ? 'Sending...' : 'Request Reset Token'}
             </button>
           </form>)}
 
-        {step === 'reset' && (<form onSubmit={handleReset} className="mt-4 space-y-4">
+        {step === 'reset' && (<form onSubmit={handleReset} autoComplete="off" className="mt-4 space-y-4">
             <div>
               <label className="label-text">Reset Token</label>
-              <input required value={token} onChange={(e) => setToken(e.target.value)} className="input-field" placeholder="Paste reset token"/>
+              <input required autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="input-field" placeholder="Paste reset token"/>
             </div>
             <div>
               <label className="label-text">New Password</label>
-              <input type="password" required minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="input-field" placeholder="Minimum 6 characters"/>
+              <input type="password" autoComplete="new-password" required minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="input-field" placeholder="Minimum 6 characters"/>
             </div>
             <button type="submit" disabled={loading} className="btn-primary w-full">
               {loading ? 'Resetting...' : 'Set New Password'}

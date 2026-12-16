@@ -34,21 +34,25 @@ export function DeliveryDashboardPage() {
             await api.post(`/orders/delivery/${assignmentId}/status`, { status, ...extra });
             dispatch(addToast({ type: 'success', message: `Delivery marked ${status.replace(/_/g, ' ')}` }));
             loadDeliveries();
+            return true;
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            return false;
         }
     };
     const handleCompleteDelivery = async (e) => {
         e.preventDefault();
         if (!otpTarget)
             return;
-        await updateStatus(otpTarget._id, 'DELIVERED', {
+        const ok = await updateStatus(otpTarget._id, 'DELIVERED', {
             deliveryOtp,
             codAmountCollected: otpTarget.orderId?.paymentMethod === 'COD' ? Number(codCollected || otpTarget.codAmountToCollect) : 0,
         });
-        setOtpTarget(null);
-        setDeliveryOtp('');
+        if (ok) {
+            setOtpTarget(null);
+            setDeliveryOtp('');
+        }
     };
     if (loading) {
         return (<div className="space-y-4">

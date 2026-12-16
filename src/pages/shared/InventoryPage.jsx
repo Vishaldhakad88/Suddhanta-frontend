@@ -13,6 +13,8 @@ export function InventoryPage() {
     const [tab, setTab] = useState('stock');
     const [inventory, setInventory] = useState([]);
     const [movements, setMovements] = useState([]);
+    const [movPage, setMovPage] = useState(1);
+    const [movTotalPages, setMovTotalPages] = useState(1);
     const [alerts, setAlerts] = useState({
         expiringSoon: [],
         lowStock: [],
@@ -39,12 +41,13 @@ export function InventoryPage() {
         try {
             const [invRes, movRes, alertRes, prodRes] = await Promise.all([
                 api.get('/inventory'),
-                api.get('/inventory/movements'),
+                api.get(`/inventory/movements?page=${movPage}&limit=20`),
                 api.get('/inventory/alerts'),
                 api.get('/catalog/products?limit=200'),
             ]);
             setInventory(invRes.data.data || []);
             setMovements(movRes.data.data || []);
+            setMovTotalPages(movRes.data.meta?.totalPages || 1);
             setAlerts(alertRes.data.data || { expiringSoon: [], lowStock: [] });
             setProducts(prodRes.data.data || []);
             if (user?.role === 'SUPER_ADMIN') {
@@ -59,7 +62,7 @@ export function InventoryPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role]);
+    }, [dispatch, user?.role, movPage]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -156,7 +159,7 @@ export function InventoryPage() {
                 { key: 'cost', header: 'Unit Cost', render: (r) => formatINR(r.costPrice) },
             ]}/>)}
 
-      {tab === 'movements' && (<DataTable loading={loading} data={movements} columns={[
+      {tab === 'movements' && (<DataTable loading={loading} data={movements} page={movPage} totalPages={movTotalPages} onPageChange={setMovPage} columns={[
                 { key: 'date', header: 'Time', render: (r) => <span className="text-xs">{formatDateTime(r.createdAt)}</span> },
                 { key: 'product', header: 'Product', render: (r) => r.productId?.name || '-' },
                 { key: 'type', header: 'Movement', render: (r) => <StatusBadge status={r.movementType}/> },

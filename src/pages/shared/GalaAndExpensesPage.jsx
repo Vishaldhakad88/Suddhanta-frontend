@@ -19,7 +19,11 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
     }, [initialTab, location.pathname, location.key]);
     const [accounts, setAccounts] = useState([]);
     const [transactions, setTransactions] = useState([]);
+    const [txPage, setTxPage] = useState(1);
+    const [txTotalPages, setTxTotalPages] = useState(1);
     const [expenses, setExpenses] = useState([]);
+    const [expPage, setExpPage] = useState(1);
+    const [expTotalPages, setExpTotalPages] = useState(1);
     const [plants, setPlants] = useState([]);
     const [shops, setShops] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -49,12 +53,14 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         try {
             const [sumRes, txRes, expRes] = await Promise.all([
                 api.get('/gala/summary'),
-                api.get('/gala/transactions'),
-                api.get('/gala/expenses'),
+                api.get(`/gala/transactions?page=${txPage}&limit=20`),
+                api.get(`/gala/expenses?page=${expPage}&limit=20`),
             ]);
             setAccounts(sumRes.data.data.accounts || []);
             setTransactions(txRes.data.data || []);
+            setTxTotalPages(txRes.data.meta?.totalPages || 1);
             setExpenses(expRes.data.data || []);
+            setExpTotalPages(expRes.data.meta?.totalPages || 1);
             if (user?.role === 'SUPER_ADMIN') {
                 const [pRes, sRes] = await Promise.all([api.get('/admin/plants'), api.get('/admin/shops')]);
                 setPlants(pRes.data.data || []);
@@ -67,7 +73,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role]);
+    }, [dispatch, user?.role, txPage, expPage]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -78,6 +84,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         try {
             await api.post('/gala/action', {
                 ...galaForm,
+                idempotencyKey: `gala-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 plantId: galaForm.locationType === 'PLANT' ? galaForm.plantId || user?.plantId : null,
                 shopId: galaForm.locationType === 'SHOP' ? galaForm.shopId || user?.shopId : null,
                 amount: galaForm.actionType === 'CLOSING' ? 0 : Number(galaForm.amount),
@@ -95,6 +102,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         try {
             await api.post('/gala/expenses', {
                 ...expForm,
+                idempotencyKey: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 plantId: expForm.locationType === 'PLANT' ? expForm.plantId || user?.plantId : null,
                 shopId: expForm.locationType === 'SHOP' ? expForm.shopId || user?.shopId : null,
                 amount: Number(expForm.amount),
@@ -144,7 +152,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         </div>
       </div>
 
-      {tab === 'gala' && (<DataTable loading={loading} data={transactions} columns={[
+      {tab === 'gala' && (<DataTable loading={loading} data={transactions} page={txPage} totalPages={txTotalPages} onPageChange={setTxPage} columns={[
                 { key: 'time', header: 'Date', render: (t) => <span className="text-xs">{formatDateTime(t.createdAt)}</span> },
                 { key: 'acc', header: 'Account', render: (t) => <StatusBadge status={t.accountType}/> },
                 { key: 'type', header: 'Type', render: (t) => <span className="text-xs font-medium">{t.transactionType.replace(/_/g, ' ')}</span> },
@@ -159,7 +167,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
                 { key: 'reason', header: 'Note', render: (t) => <span className="text-xs text-[#64748B]">{t.reason || '-'}</span> },
             ]}/>)}
 
-      {tab === 'expenses' && (<DataTable loading={loading} data={expenses} columns={[
+      {tab === 'expenses' && (<DataTable loading={loading} data={expenses} page={expPage} totalPages={expTotalPages} onPageChange={setExpPage} columns={[
                 { key: 'date', header: 'Date', render: (e) => <span className="text-xs">{formatDateTime(e.expenseDate)}</span> },
                 { key: 'cat', header: 'Category', render: (e) => <StatusBadge status={e.category}/> },
                 { key: 'title', header: 'Title', render: (e) => <span className="font-medium">{e.title}</span> },

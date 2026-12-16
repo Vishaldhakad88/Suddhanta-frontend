@@ -148,7 +148,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
       {/* Mobile Sidebar Overlay */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-[2px] lg:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}
@@ -226,7 +226,6 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           <div className="flex items-center gap-3">
             {canInstall && (
               <button
-                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={handleInstallApp}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#134E2A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0F3D21]"
@@ -309,7 +308,6 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <button
-                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open Menu"
@@ -472,7 +470,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
 
       {/* Mobile "All Modules" App Launcher Sheet */}
       {launcherOpen && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/45 backdrop-blur-xs lg:hidden">
+        <div className="fixed inset-0 z-50 flex items-end bg-slate-900/20 backdrop-blur-[2px] lg:hidden">
           <div className="max-h-[82vh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <div>
@@ -480,7 +478,6 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
                 <p className="text-xs text-[#64748B]">{user?.role?.replace(/_/g, ' ')} • {locationLabel}</p>
               </div>
               <button
-                ref={mobileNotifBtnRef}
                 type="button"
                 onClick={() => setLauncherOpen(false)}
                 className="rounded-full bg-[#F3F5F8] p-2 text-[#64748B]"

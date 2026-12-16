@@ -45,25 +45,25 @@ export function RegisterPage() {
               {error}
             </div>)}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} autoComplete="off" className="mt-5 space-y-4">
             <div>
               <label className="label-text">Full Name</label>
-              <input className="input-field" placeholder="Rahul Sharma" {...register('name')}/>
+              <input className="input-field" autoComplete="off" placeholder="Enter your full name" {...register('name')}/>
               {errors.name && <p className="mt-1 text-xs text-red-600">{errors.name.message}</p>}
             </div>
             <div>
               <label className="label-text">Mobile Number</label>
-              <input className="input-field" placeholder="9876543210" {...register('phone')}/>
+              <input className="input-field" autoComplete="off" placeholder="Enter 10-digit mobile number" {...register('phone')}/>
               {errors.phone && <p className="mt-1 text-xs text-red-600">{errors.phone.message}</p>}
             </div>
             <div>
               <label className="label-text">Email</label>
-              <input type="email" className="input-field" placeholder="rahul@example.com" {...register('email')}/>
+              <input type="email" className="input-field" autoComplete="new-password" placeholder="Enter your email address" {...register('email')}/>
               {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
             </div>
             <div>
               <label className="label-text">Password</label>
-              <input type="password" className="input-field" placeholder="Min 6 characters" {...register('password')}/>
+              <input type="password" className="input-field" autoComplete="new-password" placeholder="Min 6 characters" {...register('password')}/>
               {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>}
             </div>
             <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">

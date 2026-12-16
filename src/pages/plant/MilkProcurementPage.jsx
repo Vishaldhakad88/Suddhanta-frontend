@@ -11,6 +11,8 @@ export function MilkProcurementPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
     const [collections, setCollections] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [suppliers, setSuppliers] = useState([]);
     const [plants, setPlants] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -42,10 +44,11 @@ export function MilkProcurementPage() {
         setLoading(true);
         try {
             const [mRes, sRes] = await Promise.all([
-                api.get('/plant/milk-collections'),
+                api.get(`/plant/milk-collections?page=${page}&limit=20`),
                 api.get('/plant/suppliers'),
             ]);
             setCollections(mRes.data.data || []);
+            setTotalPages(mRes.data.meta?.totalPages || 1);
             setSuppliers(sRes.data.data || []);
             if (user?.role === 'SUPER_ADMIN') {
                 const pRes = await api.get('/admin/plants');
@@ -63,7 +66,7 @@ export function MilkProcurementPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role]);
+    }, [dispatch, user?.role, page]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -120,7 +123,7 @@ export function MilkProcurementPage() {
         </div>
       </div>
 
-      <DataTable loading={loading} data={collections} columns={[
+      <DataTable loading={loading} data={collections} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
             { key: 'date', header: 'Date / Shift', render: (m) => (<div>
               <p className="text-xs font-medium">{formatDateTime(m.collectionDate)}</p>
               <span className="text-[11px] text-[#64748B]">{m.shift} • {m.milkType}</span>

@@ -24,8 +24,9 @@ const COLOR_MAP = {
     INACTIVE: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 export function StatusBadge({ status }) {
-    const cls = COLOR_MAP[status] || 'bg-slate-100 text-slate-700 border-slate-200';
+    const safeStatus = String(status || 'UNKNOWN');
+    const cls = COLOR_MAP[safeStatus] || 'bg-slate-100 text-slate-700 border-slate-200';
     return (<span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${cls}`}>
-      {status.replace(/_/g, ' ')}
+      {safeStatus.replace(/_/g, ' ')}
     </span>);
 }

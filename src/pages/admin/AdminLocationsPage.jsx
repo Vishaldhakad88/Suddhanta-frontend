@@ -1,4 +1,4 @@
-import { Eye, Factory, Plus, Power, Store } from 'lucide-react';
+import { Eye, Factory, Plus, Power, Store, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
@@ -18,6 +18,8 @@ export function AdminLocationsPage() {
     const [inspectData, setInspectData] = useState(null);
     const [statusTarget, setStatusTarget] = useState(null);
     const [toggling, setToggling] = useState(false);
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
     const [plantForm, setPlantForm] = useState({
         name: '',
         code: '',
@@ -114,6 +116,26 @@ export function AdminLocationsPage() {
             setToggling(false);
         }
     };
+    const handleDeleteLocation = async () => {
+        if (!deleteTarget)
+            return;
+        setDeleting(true);
+        try {
+            const endpoint = deleteTarget.type === 'plant'
+                ? `/admin/plants/${deleteTarget.item._id}`
+                : `/admin/shops/${deleteTarget.item._id}`;
+            const res = await api.delete(endpoint);
+            dispatch(addToast({ type: 'success', message: res.data.message || 'Inactive location removed' }));
+            setDeleteTarget(null);
+            loadLocations();
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setDeleting(false);
+        }
+    };
     return (<div className="space-y-8">
       {/* Plants Section */}
       <section className="space-y-4">
@@ -137,11 +159,16 @@ export function AdminLocationsPage() {
             {
                 key: 'act',
                 header: 'Actions',
-                render: (p) => (<button type="button" onClick={() => setStatusTarget({ type: 'plant', item: p })} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${p.isActive
+                render: (p) => (<div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => setStatusTarget({ type: 'plant', item: p })} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${p.isActive
                         ? 'border-red-200 text-red-600 hover:bg-red-50'
                         : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
-                  <Power className="h-3.5 w-3.5"/> {p.isActive ? 'Deactivate' : 'Activate'}
-                </button>),
+                    <Power className="h-3.5 w-3.5"/> {p.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                  {!p.isActive && (<button type="button" onClick={() => setDeleteTarget({ type: 'plant', item: p })} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100">
+                      <Trash2 className="h-3.5 w-3.5"/> Remove
+                    </button>)}
+                </div>),
             },
         ]}/>
       </section>
@@ -173,6 +200,9 @@ export function AdminLocationsPage() {
                         : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
                     <Power className="h-3.5 w-3.5"/> {s.isActive ? 'Deactivate' : 'Activate'}
                   </button>
+                  {!s.isActive && (<button type="button" onClick={() => setDeleteTarget({ type: 'shop', item: s })} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100">
+                      <Trash2 className="h-3.5 w-3.5"/> Remove
+                    </button>)}
                   <button type="button" onClick={() => inspectShop(s._id)} className="btn-secondary px-2.5 py-1 text-xs">
                     <Eye className="h-3.5 w-3.5"/> Open Shop View
                   </button>
@@ -335,5 +365,7 @@ export function AdminLocationsPage() {
       <ConfirmDialog open={Boolean(statusTarget)} onClose={() => setStatusTarget(null)} onConfirm={handleToggleLocationStatus} loading={toggling} danger={Boolean(statusTarget?.item?.isActive)} title={`${statusTarget?.item?.isActive ? 'Deactivate' : 'Activate'} ${statusTarget?.type === 'plant' ? 'Plant' : 'Shop'}`} message={statusTarget?.item?.isActive
             ? `Are you sure you want to deactivate "${statusTarget?.item?.name}"? Deactivating will immediately block all staff/admin logins for this ${statusTarget?.type}.`
             : `Activate "${statusTarget?.item?.name}" so its assigned staff and operations can resume?`} confirmLabel={statusTarget?.item?.isActive ? 'Deactivate' : 'Activate'}/>
+
+      <ConfirmDialog open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} onConfirm={handleDeleteLocation} loading={deleting} danger title={`Remove Inactive ${deleteTarget?.type === 'plant' ? 'Plant' : 'Shop'}`} message={`Are you sure you want to remove inactive ${deleteTarget?.type} "${deleteTarget?.item?.name}" (${deleteTarget?.item?.code})?`} confirmLabel={`Remove ${deleteTarget?.type === 'plant' ? 'Plant' : 'Shop'}`}/>
     </div>);
 }

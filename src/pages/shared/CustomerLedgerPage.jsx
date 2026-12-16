@@ -22,16 +22,19 @@ export function CustomerLedgerPage() {
     const [payOpen, setPayOpen] = useState(false);
     const [payForm, setPayForm] = useState({ amount: '', paymentMethod: 'CASH', note: '' });
     const [sharingId, setSharingId] = useState(null);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const loadCustomers = useCallback(async () => {
         setLoading(true);
         try {
-            const qs = new URLSearchParams();
+            const qs = new URLSearchParams({ page: String(page), limit: '20' });
             if (search)
                 qs.set('search', search);
             if (user?.role === 'SUPER_ADMIN' && selectedShopId)
                 qs.set('shopId', selectedShopId);
             const res = await api.get(`/customers?${qs.toString()}`);
             setCustomers(res.data.data || []);
+            setTotalPages(res.data.meta?.totalPages || 1);
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
@@ -39,7 +42,7 @@ export function CustomerLedgerPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, search, selectedShopId, user?.role]);
+    }, [dispatch, search, selectedShopId, user?.role, page]);
     useEffect(() => {
         loadCustomers();
     }, [loadCustomers]);
@@ -48,11 +51,11 @@ export function CustomerLedgerPage() {
             api.get('/admin/shops').then((res) => {
                 const list = res.data.data || [];
                 setShops(list);
-                if (!selectedShopId && list.length > 0)
-                    setSelectedShopId(list[0]._id);
+                setSelectedShopId((prev) => prev || (list[0]?._id || ''));
             });
         }
-    }, [user?.role, selectedShopId]);
+    }, [user?.role]);
+    const activeShopName = user?.shop?.name || shops.find((s) => s._id === selectedShopId)?.name || '';
     const openLedger = async (c) => {
         setActiveCustomer(c);
         try {
@@ -114,7 +117,7 @@ export function CustomerLedgerPage() {
             const url = buildWhatsAppLedgerUrl({
                 phone: customer.phone,
                 customerName: customer.name,
-                shopName: user?.shop?.name || '',
+                shopName: activeShopName,
                 totalPurchase: data?.summary?.totalPurchase ?? 0,
                 totalPaid: data?.summary?.totalPaid ?? 0,
                 outstanding: data?.summary?.outstanding ?? customer.outstandingBalance ?? 0,
@@ -168,7 +171,7 @@ export function CustomerLedgerPage() {
         </button>
       </div>
 
-      <DataTable loading={loading} data={customers} columns={[
+      <DataTable loading={loading} data={customers} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
             {
                 key: 'name',
                 header: 'Customer',
@@ -229,7 +232,7 @@ export function CustomerLedgerPage() {
               <a href={buildWhatsAppLedgerUrl({
                 phone: activeCustomer.phone,
                 customerName: activeCustomer.name,
-                shopName: user?.shop?.name || '',
+                shopName: activeShopName,
                 totalPurchase: ledgerData.summary.totalPurchase,
                 totalPaid: ledgerData.summary.totalPaid,
                 outstanding: ledgerData.summary.outstanding,

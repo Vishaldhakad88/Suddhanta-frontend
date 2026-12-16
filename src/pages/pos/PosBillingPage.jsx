@@ -12,6 +12,7 @@ export function PosBillingPage() {
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
     const [customers, setCustomers] = useState([]);
+    const [taxEnabled, setTaxEnabled] = useState(true);
     const [search, setSearch] = useState('');
     const [selectedCat, setSelectedCat] = useState('');
     const [loading, setLoading] = useState(true);
@@ -33,14 +34,16 @@ export function PosBillingPage() {
     const loadPosData = useCallback(async () => {
         setLoading(true);
         try {
-            const [pRes, cRes, custRes] = await Promise.all([
+            const [pRes, cRes, custRes, setRes] = await Promise.all([
                 api.get('/pos/products'),
                 api.get('/catalog/categories?activeOnly=true'),
                 api.get('/customers?limit=200'),
+                api.get('/catalog/settings').catch(() => ({ data: { data: { taxEnabled: true } } })),
             ]);
             setProducts(pRes.data.data || []);
             setCategories(cRes.data.data || []);
             setCustomers(custRes.data.data || []);
+            setTaxEnabled(setRes.data.data?.taxEnabled !== false);
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
@@ -68,7 +71,7 @@ export function PosBillingPage() {
     }, [products, selectedCat, search]);
     const getEffectiveUnitPrice = (product) => {
         const unitPrice = product.sellingPrice ?? product.defaultSellingPrice;
-        return unitPrice * (1 + (product.taxRate || 0) / 100);
+        return unitPrice * (1 + (taxEnabled ? product.taxRate || 0 : 0) / 100);
     };
     const formatMeasureHint = (qty, unit) => {
         if (!Number.isFinite(qty) || qty <= 0)
@@ -200,14 +203,15 @@ export function PosBillingPage() {
         for (const line of cart) {
             const price = line.product.sellingPrice ?? line.product.defaultSellingPrice;
             const lineSub = price * line.quantity;
-            const lineTax = (lineSub * (line.product.taxRate || 0)) / 100;
+            const lineTax = taxEnabled ? (lineSub * (line.product.taxRate || 0)) / 100 : 0;
             subtotal += lineSub;
             tax += lineTax;
         }
         const disc = Math.min(subtotal, Math.max(0, Number(discountAmount) || 0));
-        const grandTotal = Math.max(0, subtotal - disc + tax);
-        return { subtotal, tax, disc, grandTotal };
-    }, [cart, discountAmount]);
+        const taxAfterDisc = subtotal > 0 ? tax * Math.max(0, (subtotal - disc) / subtotal) : 0;
+        const grandTotal = Math.max(0, subtotal - disc + taxAfterDisc);
+        return { subtotal, tax: taxAfterDisc, disc, grandTotal };
+    }, [cart, discountAmount, taxEnabled]);
     const handleCheckout = async () => {
         if (!cart.length)
             return;
@@ -232,6 +236,9 @@ export function PosBillingPage() {
             setCompletedInvoice(inv);
             setCart([]);
             setDiscountAmount('0');
+            setPaymentMethod('CASH');
+            setCashPaid('0');
+            setOnlinePaid('0');
             setSelectedCustomerId('');
             setWalkInName('');
             setWalkInPhone('');
@@ -264,9 +271,9 @@ export function PosBillingPage() {
         setMobileTab(nextTab);
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
-    return (<div className={`space-y-4 ${mobileTab === 'products' && cart.length > 0 ? 'pb-20 lg:pb-0' : ''}`}>
+    return (<div className={`space-y-4 ${mobileTab === 'products' && cart.length > 0 ? 'pb-36 lg:pb-0' : ''}`}>
       {/* Mobile-only Sticky Switcher: Products vs Counter Bill */}
-      <div className="sticky top-[68px] z-20 grid grid-cols-2 gap-2 rounded-xl border border-[#E5E7EB] bg-white p-1.5 shadow-sm lg:hidden">
+      <div className="sticky top-0 z-20 grid grid-cols-2 gap-2 rounded-xl border border-[#E5E7EB] bg-white p-1.5 shadow-sm lg:hidden">
         <button type="button" onClick={() => switchMobileTab('products')} className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition ${mobileTab === 'products'
                 ? 'bg-[#14532D] text-white shadow-sm'
                 : 'text-[#1F2937] hover:bg-[#F0FDF4]'}`}>
@@ -522,7 +529,7 @@ export function PosBillingPage() {
       </div>
 
       {/* Mobile Sticky Bottom Checkout Bar */}
-      {mobileTab === 'products' && cart.length > 0 && (<div className="fixed inset-x-3 bottom-3 z-30 flex items-center justify-between rounded-xl border border-[#166534] bg-[#14532D] px-4 py-3 text-white shadow-xl lg:hidden">
+      {mobileTab === 'products' && cart.length > 0 && (<div className="fixed inset-x-3 bottom-[72px] z-30 flex items-center justify-between rounded-xl border border-[#166534] bg-[#14532D] px-4 py-3 text-white shadow-xl lg:hidden">
           <div>
             <p className="text-[11px] font-medium text-emerald-200">{cart.length} item(s) in bill</p>
             <p className="text-base font-bold">{formatINR(totals.grandTotal)}</p>

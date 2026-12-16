@@ -9,10 +9,12 @@ import {
   Power,
   Search,
   ShieldCheck,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -40,6 +42,8 @@ export function StaffManagementPage() {
 
   const [credentialCard, setCredentialCard] = useState(null);
   const [copiedKey, setCopiedKey] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const defaultRole =
     user?.role === 'SHOP_ADMIN'
@@ -48,7 +52,7 @@ export function StaffManagementPage() {
       ? 'PLANT_STAFF'
       : 'SHOP_STAFF';
 
-  const [form, setForm] = useState({
+  const getBlankForm = () => ({
     name: '',
     email: '',
     phone: '',
@@ -57,6 +61,8 @@ export function StaffManagementPage() {
     plantId: user?.plantId || '',
     shopId: user?.shopId || '',
   });
+
+  const [form, setForm] = useState(getBlankForm);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -124,7 +130,7 @@ export function StaffManagementPage() {
 
       dispatch(addToast({ type: 'success', message: 'Staff account created' }));
       setModalOpen(false);
-      setForm({ ...form, name: '', email: '', phone: '', password: '' });
+      setForm(getBlankForm());
       setShowCreatePw(false);
       loadData();
     } catch (err) {
@@ -169,6 +175,21 @@ export function StaffManagementPage() {
       loadData();
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    }
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await api.delete(`/admin/users/${deleteTarget._id}`);
+      dispatch(addToast({ type: 'success', message: res.data.message || 'Inactive account removed' }));
+      setDeleteTarget(null);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -240,7 +261,7 @@ export function StaffManagementPage() {
           </div>
           <button
             onClick={() => {
-              setForm((prev) => ({ ...prev, password: '' }));
+              setForm(getBlankForm());
               setShowCreatePw(false);
               setModalOpen(true);
             }}
@@ -333,18 +354,29 @@ export function StaffManagementPage() {
               key: 'act',
               header: 'Actions',
               render: (u) => (
-                <button
-                  type="button"
-                  onClick={() => toggleStatus(u)}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                    u.isActive
-                      ? 'border-red-200 text-red-600 hover:bg-red-50'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  }`}
-                >
-                  <Power className="h-3.5 w-3.5" />
-                  {u.isActive ? 'Deactivate' : 'Activate'}
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleStatus(u)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                      u.isActive
+                        ? 'border-red-200 text-red-600 hover:bg-red-50'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    }`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    {u.isActive ? 'Deactivate' : 'Activate'}
+                  </button>
+                  {!u.isActive && String(u._id) !== String(user?.id) && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(u)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  )}
+                </div>
               ),
             },
           ]}
@@ -392,18 +424,29 @@ export function StaffManagementPage() {
                 key: 'act',
                 header: 'Actions',
                 render: (u) => (
-                  <button
-                    type="button"
-                    onClick={() => toggleStatus(u)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                      u.isActive
-                        ? 'border-red-200 text-red-600 hover:bg-red-50'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                    }`}
-                  >
-                    <Power className="h-3.5 w-3.5" />
-                    {u.isActive ? 'Deactivate' : 'Activate'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleStatus(u)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                        u.isActive
+                          ? 'border-red-200 text-red-600 hover:bg-red-50'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                    >
+                      <Power className="h-3.5 w-3.5" />
+                      {u.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
+                    {!u.isActive && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(u)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Remove
+                      </button>
+                    )}
+                  </div>
                 ),
               },
             ]}
@@ -412,12 +455,23 @@ export function StaffManagementPage() {
       )}
 
       {/* Create Staff Modal */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Staff Account">
-        <form onSubmit={handleCreate} className="space-y-4">
+      <Modal
+        open={modalOpen}
+        onClose={() => {
+          setModalOpen(false);
+          setForm(getBlankForm());
+          setShowCreatePw(false);
+        }}
+        title="Create Staff Account"
+      >
+        <form onSubmit={handleCreate} autoComplete="off" className="space-y-4">
           <div>
             <label className="label-text">Full Name</label>
             <input
+              name="new_staff_full_name"
+              autoComplete="off"
               required
+              placeholder="Enter staff full name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="input-field"
@@ -428,7 +482,10 @@ export function StaffManagementPage() {
               <label className="label-text">Email (Login ID)</label>
               <input
                 type="email"
+                name="new_staff_login_email"
+                autoComplete="new-password"
                 required
+                placeholder="Enter login email"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className="input-field"
@@ -437,7 +494,10 @@ export function StaffManagementPage() {
             <div>
               <label className="label-text">Phone</label>
               <input
+                name="new_staff_phone"
+                autoComplete="off"
                 required
+                placeholder="Enter mobile number"
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 className="input-field"
@@ -464,6 +524,8 @@ export function StaffManagementPage() {
               <div className="relative">
                 <input
                   type={showCreatePw ? 'text' : 'password'}
+                  name="new_staff_login_password"
+                  autoComplete="new-password"
                   required
                   minLength={6}
                   placeholder="Min 6 characters"
@@ -506,7 +568,7 @@ export function StaffManagementPage() {
               <div>
                 <label className="label-text">Assign Shop</label>
                 <select
-                  required={form.role !== 'DELIVERY_BOY'}
+                  required
                   value={form.shopId}
                   onChange={(e) => setForm({ ...form, shopId: e.target.value })}
                   className="input-field"
@@ -539,7 +601,7 @@ export function StaffManagementPage() {
         title={`Change Password — ${resetTarget?.name || ''}`}
       >
         {resetTarget && (
-          <form onSubmit={handleResetPassword} className="space-y-4">
+          <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
             <div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3 text-xs">
               <p className="text-[#64748B]">Login Email / User ID</p>
               <p className="font-mono text-sm font-bold text-[#14532D]">{resetTarget.email}</p>
@@ -550,6 +612,8 @@ export function StaffManagementPage() {
               <div className="relative">
                 <input
                   type={showResetPw ? 'text' : 'password'}
+                  name="manual_reset_staff_password"
+                  autoComplete="new-password"
                   required
                   minLength={6}
                   placeholder="Enter new password manually"
@@ -637,6 +701,17 @@ export function StaffManagementPage() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteUser}
+        loading={deleting}
+        danger
+        title="Remove Inactive Account"
+        message={`Remove inactive account "${deleteTarget?.name}" (${deleteTarget?.email}) from Staff & Users?`}
+        confirmLabel="Remove Account"
+      />
     </div>
   );
 }

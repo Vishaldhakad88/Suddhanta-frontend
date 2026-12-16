@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { clearAuthError, loginUser } from '../../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../../store/store';
@@ -11,30 +11,29 @@ const loginSchema = z.object({
     email: z.string().email('Enter a valid email'),
     password: z.string().min(1, 'Password is required'),
 });
-const DEMO_ROLES = [
-    { label: 'Super Admin', email: 'admin@suddhantadairy.com', pass: 'Admin@123' },
-    { label: 'Plant Admin', email: 'plant1@suddhantadairy.com', pass: 'Plant@123' },
-    { label: 'Shop 1 (Kothrud)', email: 'shop1@suddhantadairy.com', pass: 'Shop@123' },
-    { label: 'Shop 2 (Baner)', email: 'shop2@suddhantadairy.com', pass: 'Shop@123' },
-    { label: 'Delivery Boy 1', email: 'delivery1@suddhantadairy.com', pass: 'Delivery@123' },
-    { label: 'Online Customer', email: 'customer@suddhantadairy.com', pass: 'Customer@123' },
-];
 export function LoginPage() {
     const dispatch = useAppDispatch();
     const navigate = useNavigate();
+    const location = useLocation();
     const { user, loading, error } = useAppSelector((s) => s.auth);
     const [showPassword, setShowPassword] = useState(false);
-    const { register, handleSubmit, setValue, formState: { errors }, } = useForm({
+    const { register, handleSubmit, reset, formState: { errors }, } = useForm({
         resolver: zodResolver(loginSchema),
+        defaultValues: { email: '', password: '' },
     });
     useEffect(() => {
         dispatch(clearAuthError());
-    }, [dispatch]);
+        reset({ email: '', password: '' });
+    }, [dispatch, reset]);
     useEffect(() => {
         if (user) {
-            navigate(getHomeRouteForRole(user.role), { replace: true });
+            const fromPath = location.state?.from;
+            const target = fromPath && !['/login', '/register', '/forgot-password'].includes(fromPath)
+                ? fromPath
+                : getHomeRouteForRole(user.role);
+            navigate(target, { replace: true });
         }
-    }, [user, navigate]);
+    }, [user, navigate, location.state]);
     const onSubmit = async (data) => {
         await dispatch(loginUser(data));
     };
@@ -60,12 +59,12 @@ export function LoginPage() {
               {error}
             </div>)}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} autoComplete="off" className="mt-5 space-y-4">
             <div>
               <label className="label-text">Email Address</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
-                <input type="email" placeholder="name@suddhantadairy.com" className="input-field pl-9" {...register('email')}/>
+                <input type="email" autoComplete="off" placeholder="Enter your email" className="input-field pl-9" {...register('email')}/>
               </div>
               {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
             </div>
@@ -79,7 +78,7 @@ export function LoginPage() {
               </div>
               <div className="relative">
                 <Lock className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
-                <input type={showPassword ? 'text' : 'password'} placeholder="••••••••" className="input-field pl-9 pr-10" {...register('password')}/>
+                <input type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="Enter your password" className="input-field pl-9 pr-10" {...register('password')}/>
                 <button type="button" onClick={() => setShowPassword((prev) => !prev)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-2.5 text-[#64748B] hover:text-[#1F2937]">
                   {showPassword ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
                 </button>
@@ -99,20 +98,6 @@ export function LoginPage() {
             </Link>
           </div>
         </div>
-
-        {import.meta.env.DEV && (<div className="card border-dashed border-[#166534]/30 bg-[#F0FDF4] p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#14532D]">
-              Quick Fill (Seeded Test Roles)
-            </p>
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
-              {DEMO_ROLES.map((r) => (<button key={r.email} type="button" onClick={() => {
-                    setValue('email', r.email);
-                    setValue('password', r.pass);
-                }} className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-left text-xs font-medium text-[#1F2937] hover:border-[#166534] hover:text-[#166534]">
-                  {r.label}
-                </button>))}
-            </div>
-          </div>)}
       </div>
     </div>);
 }

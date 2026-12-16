@@ -211,7 +211,7 @@ export function ProductsPage() {
       </div>
 
       {/* Mobile Filter Bottom Sheet */}
-      {mobileFilterOpen && (<div className="fixed inset-0 z-50 flex items-end bg-black/40 backdrop-blur-xs lg:hidden">
+      {mobileFilterOpen && (<div className="fixed inset-0 z-50 flex items-end bg-slate-900/20 backdrop-blur-[2px] lg:hidden">
           <div className="w-full rounded-t-3xl bg-white p-5 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-[#111827]">Filter Products</h3>

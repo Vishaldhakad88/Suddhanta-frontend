@@ -11,6 +11,8 @@ export function ProductionPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
     const [rows, setRows] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [products, setProducts] = useState([]);
     const [plants, setPlants] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -30,12 +32,13 @@ export function ProductionPage() {
         setLoading(true);
         try {
             const [prRes, prodRes, plantsRes] = await Promise.allSettled([
-                api.get('/plant/production'),
+                api.get(`/plant/production?page=${page}&limit=20`),
                 api.get('/catalog/products?limit=200'),
                 user?.role === 'SUPER_ADMIN' ? api.get('/admin/plants') : Promise.resolve(null),
             ]);
             if (prRes.status === 'fulfilled') {
                 setRows(prRes.value.data.data || []);
+                setTotalPages(prRes.value.data.meta?.totalPages || 1);
             }
             else {
                 dispatch(addToast({ type: 'error', message: getApiErrorMessage(prRes.reason) }));
@@ -55,7 +58,7 @@ export function ProductionPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role]);
+    }, [dispatch, user?.role, page]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -91,7 +94,7 @@ export function ProductionPage() {
         </button>
       </div>
 
-      <DataTable loading={loading} data={rows} columns={[
+      <DataTable loading={loading} data={rows} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
             { key: 'batch', header: 'Batch #', render: (r) => <span className="font-mono font-bold text-[#14532D]">{r.batchNumber}</span> },
             { key: 'prod', header: 'Product', render: (r) => r.productId?.name || '-' },
             { key: 'in', header: 'Milk Used', render: (r) => `${r.inputMilkLitres} L` },

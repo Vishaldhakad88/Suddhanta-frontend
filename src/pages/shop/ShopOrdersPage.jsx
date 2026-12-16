@@ -6,11 +6,13 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
-import { formatDateTime, formatINR } from '../../utils/format';
+import { formatDateTime, formatINR, resolveAssetUrl } from '../../utils/format';
 export function ShopOrdersPage() {
     const dispatch = useAppDispatch();
     const [tab, setTab] = useState('orders');
     const [orders, setOrders] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [verifications, setVerifications] = useState([]);
     const [deliveryBoys, setDeliveryBoys] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -24,12 +26,14 @@ export function ShopOrdersPage() {
         setLoading(true);
         try {
             const [ordRes, verRes, staffRes] = await Promise.allSettled([
-                api.get('/orders/shop'),
+                api.get(`/orders/shop?page=${page}&limit=20`),
                 api.get('/orders/verifications/list'),
                 api.get('/admin/users?limit=100'),
             ]);
-            if (ordRes.status === 'fulfilled')
+            if (ordRes.status === 'fulfilled') {
                 setOrders(ordRes.value.data.data || []);
+                setTotalPages(ordRes.value.data.meta?.totalPages || 1);
+            }
             else
                 dispatch(addToast({ type: 'error', message: getApiErrorMessage(ordRes.reason) }));
             if (verRes.status === 'fulfilled')
@@ -42,7 +46,7 @@ export function ShopOrdersPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch]);
+    }, [dispatch, page]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -149,7 +153,7 @@ export function ShopOrdersPage() {
         </button>
       </div>
 
-      {tab === 'orders' && (<DataTable loading={loading} data={orders} columns={[
+      {tab === 'orders' && (<DataTable loading={loading} data={orders} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
                 {
                     key: 'ord',
                     header: 'Order #',
@@ -227,7 +231,21 @@ export function ShopOrdersPage() {
                 { key: 'ord', header: 'Order #', render: (v) => <span className="font-mono font-bold">{v.orderId?.orderNumber || '-'}</span> },
                 { key: 'cust', header: 'Submitted By', render: (v) => `${v.submittedBy?.name || '-'} (${v.submittedBy?.phone || ''})` },
                 { key: 'utr', header: 'UTR / Ref #', render: (v) => <span className="font-mono font-semibold">{v.utrNumber}</span> },
-                { key: 'amt', header: 'Amount', render: (v) => formatINR(v.expectedAmount) },
+                {
+                    key: 'amt',
+                    header: 'Amount',
+                    render: (v) => (<div className="text-xs">
+                      <p className="font-bold text-[#14532D]">{formatINR(v.expectedAmount)}</p>
+                      {v.submittedAmount !== undefined && Number(v.submittedAmount) !== Number(v.expectedAmount) && (<p className="text-amber-700">Submitted: {formatINR(v.submittedAmount)}</p>)}
+                    </div>),
+                },
+                {
+                    key: 'proof',
+                    header: 'Screenshot',
+                    render: (v) => v.screenshotUrl ? (<a href={resolveAssetUrl(v.screenshotUrl)} target="_blank" rel="noreferrer" className="text-xs font-semibold text-[#166534] underline">
+                        View Proof
+                      </a>) : (<span className="text-xs text-[#64748B]">-</span>),
+                },
                 { key: 'st', header: 'Status', render: (v) => <StatusBadge status={v.status}/> },
                 {
                     key: 'act',

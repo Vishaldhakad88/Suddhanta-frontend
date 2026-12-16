@@ -6,6 +6,7 @@ import { api, getApiErrorMessage } from '../../services/api';
 import { addToCart } from '../../store/cartSlice';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
+import { resolveProductImage } from '../../components/customer/StoreProductCard';
 import { formatDateTime, formatINR } from '../../utils/format';
 export function CustomerAccountPage() {
     const { user } = useAppSelector((s) => s.auth);
@@ -49,11 +50,21 @@ export function CustomerAccountPage() {
         }
     }, [dispatch]);
     useEffect(() => {
+        if (user) {
+            setAddrForm((prev) => ({
+                ...prev,
+                fullName: prev.fullName || user.name || '',
+                phone: prev.phone || user.phone || '',
+            }));
+        }
+    }, [user]);
+    useEffect(() => {
         loadAccount();
     }, [loadAccount]);
     const openTracking = async (orderId) => {
         try {
             const res = await api.get(`/orders/${orderId}`);
+            setUtrInput('');
             setTrackOrderDetail(res.data.data);
         }
         catch (err) {
@@ -67,7 +78,8 @@ export function CustomerAccountPage() {
                 name: i.productName,
                 unit: i.unit,
                 price: i.unitPrice,
-                taxRate: 0,
+                taxRate: i.taxRate || 0,
+                image: resolveProductImage({ name: i.productName, sku: '' }),
                 quantity: i.quantity,
             }));
         });
@@ -237,22 +249,24 @@ export function CustomerAccountPage() {
                 trackOrderDetail.upiDetails && (<div className="rounded-lg border border-[#E5E7EB] p-3 space-y-3">
                   <p className="text-xs font-bold text-[#14532D]">Complete UPI Payment</p>
                   <img src={trackOrderDetail.upiDetails.qrDataUrl} alt="UPI QR" className="mx-auto h-36 w-36"/>
-                  <div className="flex gap-2">
-                    <input value={utrInput} onChange={(e) => setUtrInput(e.target.value)} placeholder="Enter UTR Number" className="input-field text-xs"/>
-                    <button onClick={async () => {
+                  <form onSubmit={async (e) => {
+                    e.preventDefault();
                     try {
-                        await api.post(`/orders/${trackOrderDetail.order._id}/upi-proof`, { utrNumber: utrInput });
+                        await api.post(`/orders/${trackOrderDetail.order._id}/upi-proof`, { utrNumber: utrInput.trim() });
                         dispatch(addToast({ type: 'success', message: 'UTR submitted for verification' }));
+                        setUtrInput('');
                         openTracking(trackOrderDetail.order._id);
                         loadAccount();
                     }
                     catch (err) {
                         dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
                     }
-                }} className="btn-primary text-xs">
+                }} className="flex gap-2">
+                    <input required minLength={6} value={utrInput} onChange={(e) => setUtrInput(e.target.value)} placeholder="Enter UTR Number (min 6 chars)" className="input-field text-xs"/>
+                    <button type="submit" className="btn-primary text-xs">
                       Submit
                     </button>
-                  </div>
+                  </form>
                 </div>)}
 
             <div>

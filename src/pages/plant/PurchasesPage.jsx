@@ -11,29 +11,32 @@ export function PurchasesPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
     const [purchases, setPurchases] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [suppliers, setSuppliers] = useState([]);
     const [products, setProducts] = useState([]);
     const [plants, setPlants] = useState([]);
     const [shops, setShops] = useState([]);
     const [loading, setLoading] = useState(true);
     const [modalOpen, setModalOpen] = useState(false);
-    const [form, setForm] = useState({
+    const getInitialPurchaseForm = () => ({
         locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
         plantId: user?.plantId || '',
         shopId: user?.shopId || '',
         supplierId: '',
-        invoiceNumber: `PUR-${Date.now().toString().slice(-5)}`,
+        invoiceNumber: `PUR-${Date.now().toString().slice(-6)}`,
         paymentMethod: 'CASH',
         productId: '',
         quantity: '10',
         rate: '50',
-        batchNumber: 'PUR-01',
+        batchNumber: `PUR-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}`,
     });
+    const [form, setForm] = useState(getInitialPurchaseForm);
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
             const requests = [
-                api.get('/plant/purchases'),
+                api.get(`/plant/purchases?page=${page}&limit=20`),
                 api.get('/plant/suppliers'),
                 api.get('/catalog/products?limit=200'),
             ];
@@ -41,8 +44,10 @@ export function PurchasesPage() {
                 requests.push(api.get('/admin/plants?activeOnly=true'), api.get('/admin/shops?activeOnly=true'));
             }
             const [purRes, supRes, prodRes, pRes, sRes] = await Promise.allSettled(requests);
-            if (purRes.status === 'fulfilled')
+            if (purRes.status === 'fulfilled') {
                 setPurchases(purRes.value.data.data || []);
+                setTotalPages(purRes.value.data.meta?.totalPages || 1);
+            }
             else
                 dispatch(addToast({ type: 'error', message: getApiErrorMessage(purRes.reason) }));
             if (supRes.status === 'fulfilled')
@@ -57,7 +62,7 @@ export function PurchasesPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, user?.role]);
+    }, [dispatch, user?.role, page]);
     useEffect(() => {
         loadData();
     }, [loadData]);
@@ -82,6 +87,7 @@ export function PurchasesPage() {
             });
             dispatch(addToast({ type: 'success', message: 'Purchase invoice recorded & inventory updated' }));
             setModalOpen(false);
+            setForm(getInitialPurchaseForm());
             loadData();
         }
         catch (err) {
@@ -94,12 +100,12 @@ export function PurchasesPage() {
           <h2 className="text-lg font-bold text-[#1F2937]">Purchase Invoices</h2>
           <p className="text-xs text-[#64748B]">Record supplier purchases and automatically credit stock and deduct Gala.</p>
         </div>
-        <button onClick={() => setModalOpen(true)} className="btn-primary">
+        <button onClick={() => { setForm(getInitialPurchaseForm()); setModalOpen(true); }} className="btn-primary">
           <Plus className="h-4 w-4"/> New Purchase Invoice
         </button>
       </div>
 
-      <DataTable loading={loading} data={purchases} columns={[
+      <DataTable loading={loading} data={purchases} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
             { key: 'inv', header: 'Invoice #', render: (p) => <span className="font-mono font-bold">{p.invoiceNumber}</span> },
             { key: 'sup', header: 'Supplier', render: (p) => p.supplierId?.name || '-' },
             { key: 'dt', header: 'Date', render: (p) => formatDate(p.purchaseDate) },
@@ -144,12 +150,18 @@ export function PurchasesPage() {
             </div>
           </div>
 
-          <div>
-            <label className="label-text">Product</label>
-            <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="input-field">
-              <option value="">Select Product...</option>
-              {products.map((p) => <option key={p._id} value={p._id}>{p.name} ({p.unit})</option>)}
-            </select>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label-text">Product</label>
+              <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })} className="input-field">
+                <option value="">Select Product...</option>
+                {products.map((p) => <option key={p._id} value={p._id}>{p.name} ({p.unit})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label-text">Batch Number</label>
+              <input value={form.batchNumber} onChange={(e) => setForm({ ...form, batchNumber: e.target.value })} className="input-field" placeholder="PUR-01"/>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">

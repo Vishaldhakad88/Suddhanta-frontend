@@ -4,10 +4,10 @@ import { Link } from 'react-router-dom';
 import { addToCart, updateCartQuantity } from '../../store/cartSlice';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
-import { formatINR } from '../../utils/format';
+import { formatINR, resolveAssetUrl } from '../../utils/format';
 export function resolveProductImage(product) {
     if (product.images && product.images.length > 0 && product.images[0]) {
-        return product.images[0];
+        return resolveAssetUrl(product.images[0]);
     }
     const key = `${product.sku} ${product.name}`.toLowerCase();
     if (key.includes('milk') && !key.includes('buttermilk'))

@@ -10,14 +10,17 @@ import { formatDateTime, formatINR } from '../../utils/format';
 export function CounterSalesPage() {
     const dispatch = useAppDispatch();
     const [sales, setSales] = useState([]);
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [cancelTarget, setCancelTarget] = useState(null);
     const loadSales = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await api.get(`/pos/sales?search=${encodeURIComponent(search)}`);
+            const res = await api.get(`/pos/sales?page=${page}&limit=20&search=${encodeURIComponent(search)}`);
             setSales(res.data.data || []);
+            setTotalPages(res.data.meta?.totalPages || 1);
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
@@ -25,7 +28,7 @@ export function CounterSalesPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, search]);
+    }, [dispatch, search, page]);
     useEffect(() => {
         loadSales();
     }, [loadSales]);
@@ -71,11 +74,11 @@ export function CounterSalesPage() {
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search invoice # or customer..." className="input-field w-64 pl-9"/>
+          <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search invoice # or customer..." className="input-field w-64 pl-9"/>
         </div>
       </div>
 
-      <DataTable loading={loading} data={sales} columns={[
+      <DataTable loading={loading} data={sales} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
             {
                 key: 'inv',
                 header: 'Invoice #',

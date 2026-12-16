@@ -78,6 +78,17 @@ export function buildWhatsAppLedgerUrl(params) {
     }
     return `https://wa.me/?text=${text}`;
 }
+export function resolveAssetUrl(url) {
+    if (!url)
+        return '';
+    if (url.startsWith('/uploads/')) {
+        const apiUrl = import.meta.env.VITE_API_URL || 'https://suddhanta.onrender.com/api/v1';
+        if (apiUrl.startsWith('http')) {
+            return `${apiUrl.replace(/\/api\/v1\/?$/, '')}${url}`;
+        }
+    }
+    return url;
+}
 export function getHomeRouteForRole(role) {
     switch (role) {
         case 'SUPER_ADMIN':
