@@ -196,6 +196,7 @@ export function PosBillingPage() {
             return;
         updateQty(productId, qty);
     };
+    const selectedCustomer = useMemo(() => customers.find((c) => c._id === selectedCustomerId) || null, [customers, selectedCustomerId]);
     const totals = useMemo(() => {
         let subtotal = 0;
         let tax = 0;
@@ -468,13 +469,23 @@ export function PosBillingPage() {
           <div className="space-y-3 border-t border-[#E5E7EB] bg-[#FFFDF5] p-4">
             {/* Customer Select */}
             <div>
-              <label className="label-text">Customer (Walk-in or Udhar Account)</label>
-              <select value={selectedCustomerId} onChange={(e) => setSelectedCustomerId(e.target.value)} className="input-field">
+              <label className="label-text">Customer (Walk-in / Advance / Udhar)</label>
+              <select value={selectedCustomerId} onChange={(e) => {
+                const cid = e.target.value;
+                setSelectedCustomerId(cid);
+                const cust = customers.find((x) => x._id === cid);
+                if (cust && cust.outstandingBalance < 0) {
+                    setPaymentMethod('CREDIT');
+                }
+            }} className="input-field">
                 <option value="">Walk-in Customer</option>
                 {customers.map((c) => (<option key={c._id} value={c._id}>
-                    {c.name} ({c.phone}) — Due: {formatINR(c.outstandingBalance)}
+                    {c.name} ({c.phone}) — {c.outstandingBalance < 0 ? `Advance: ${formatINR(Math.abs(c.outstandingBalance))}` : c.outstandingBalance > 0 ? `Due: ${formatINR(c.outstandingBalance)}` : '₹0'}
                   </option>))}
               </select>
+              {selectedCustomer && selectedCustomer.outstandingBalance < 0 && (<p className="mt-1.5 rounded-lg border border-emerald-200 bg-[#F0FDF4] px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D]">
+                  Pre-Paid Advance Balance: {formatINR(Math.abs(selectedCustomer.outstandingBalance))} — &quot;ADVANCE&quot; chunein to bill isme se automatically minus hoga!
+                </p>)}
               {!selectedCustomerId && (<div className="mt-2 grid grid-cols-2 gap-2">
                   <input value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Walk-in Name (opt)" className="input-field text-xs"/>
                   <input value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} placeholder="Mobile (for WhatsApp)" className="input-field text-xs"/>
@@ -485,11 +496,16 @@ export function PosBillingPage() {
             <div>
               <label className="label-text">Payment Method</label>
               <div className="grid grid-cols-4 gap-1.5">
-                {['CASH', 'UPI', 'SPLIT', 'CREDIT'].map((m) => (<button key={m} type="button" onClick={() => setPaymentMethod(m)} className={`rounded-lg border py-2 text-xs font-bold transition ${paymentMethod === m
-                ? 'border-[#166534] bg-[#166534] text-white'
-                : 'border-[#E5E7EB] bg-white text-[#1F2937]'}`}>
-                    {m}
-                  </button>))}
+                {['CASH', 'UPI', 'SPLIT', 'CREDIT'].map((m) => {
+                const label = m === 'CREDIT'
+                    ? (selectedCustomer && selectedCustomer.outstandingBalance < 0 ? 'ADVANCE' : 'CREDIT')
+                    : m;
+                return (<button key={m} type="button" onClick={() => setPaymentMethod(m)} className={`rounded-lg border py-2 text-xs font-bold transition ${paymentMethod === m
+                        ? 'border-[#166534] bg-[#166534] text-white'
+                        : 'border-[#E5E7EB] bg-white text-[#1F2937]'}`}>
+                      {label}
+                    </button>);
+            })}
               </div>
               {paymentMethod === 'SPLIT' && (<div className="mt-2 grid grid-cols-2 gap-2">
                   <div>

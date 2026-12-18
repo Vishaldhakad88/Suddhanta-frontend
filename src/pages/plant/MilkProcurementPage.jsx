@@ -1,5 +1,6 @@
-import { CheckCircle2, Droplets, IndianRupee, MessageCircle, Pencil, Plus, Search, Settings2, UserPlus, Users, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Droplets, IndianRupee, MessageCircle, Pencil, Plus, Search, Settings2, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -7,6 +8,11 @@ import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { formatDate, formatDateTime, formatINR } from '../../utils/format';
+
+function getDefaultShiftByTime(date = new Date()) {
+  const hour = date.getHours();
+  return hour >= 4 && hour < 14 ? 'MORNING' : 'EVENING';
+}
 
 function buildFarmerWhatsAppUrl({ farmer, summary, collections, locationName }) {
   const recent = (collections || []).slice(0, 10);
@@ -76,6 +82,9 @@ export function MilkProcurementPage() {
   });
 
   const [milkOpen, setMilkOpen] = useState(false);
+  const [editingMilkId, setEditingMilkId] = useState(null);
+  const [deleteMilkTarget, setDeleteMilkTarget] = useState(null);
+  const [deletingMilk, setDeletingMilk] = useState(false);
   const [supOpen, setSupOpen] = useState(false);
   const [editingFarmerId, setEditingFarmerId] = useState(null);
   const [modalFarmerQuery, setModalFarmerQuery] = useState('');
@@ -86,6 +95,8 @@ export function MilkProcurementPage() {
   const [payNote, setPayNote] = useState('');
   const [paying, setPaying] = useState(false);
   const [submittingMilk, setSubmittingMilk] = useState(false);
+  const [shiftManuallyChanged, setShiftManuallyChanged] = useState(false);
+  const farmerSearchInputRef = useRef(null);
 
   const getRatePerFatForType = (milkType, rates = rateInfo.milkFatRates) => {
     if (milkType === 'BUFFALO') return Number(rates?.buffaloRatePerFat ?? 8.5);
@@ -96,7 +107,7 @@ export function MilkProcurementPage() {
   const [milkForm, setMilkForm] = useState({
     supplierId: '',
     milkProductId: '',
-    shift: 'MORNING',
+    shift: getDefaultShiftByTime(),
     milkType: 'BUFFALO',
     quantityLitres: '4.4',
     fatPercent: '6.0',
@@ -241,7 +252,7 @@ export function MilkProcurementPage() {
 
   const modalFilteredFarmers = useMemo(() => {
     const q = modalFarmerQuery.trim().toLowerCase();
-    if (!q) return activeSuppliers;
+    if (!q) return [];
     return activeSuppliers.filter(
       (s) =>
         (s.farmerCode || '').toLowerCase().includes(q) ||
@@ -268,16 +279,15 @@ export function MilkProcurementPage() {
     [suppliers, milkForm.supplierId]
   );
 
-  const openMilkEntryModal = () => {
+  const buildFreshMilkForm = (shift = getDefaultShiftByTime(), milkProductId = '') => {
     const defaultType = 'BUFFALO';
     const defaultFat = '6.0';
     const rpf = getRatePerFatForType(defaultType);
     const rpl = (Number(defaultFat) * rpf).toFixed(2);
-    setModalFarmerQuery('');
-    setMilkForm({
+    return {
       supplierId: '',
-      milkProductId: rateInfo.looseMilkProductId || rateInfo.milkProducts?.[0]?._id || '',
-      shift: 'MORNING',
+      milkProductId: milkProductId || rateInfo.looseMilkProductId || rateInfo.milkProducts?.[0]?._id || '',
+      shift,
       milkType: defaultType,
       quantityLitres: '',
       fatPercent: defaultFat,
@@ -288,11 +298,57 @@ export function MilkProcurementPage() {
       paymentMethod: 'CREDIT',
       paidAmount: '',
       notes: '',
+    };
+  };
+
+  const openMilkEntryModal = () => {
+    setEditingMilkId(null);
+    setShiftManuallyChanged(false);
+    setModalFarmerQuery('');
+    setMilkForm(buildFreshMilkForm(getDefaultShiftByTime()));
+    setMilkOpen(true);
+    setTimeout(() => farmerSearchInputRef.current?.focus(), 0);
+  };
+
+  const openEditMilkModal = (entry) => {
+    setEditingMilkId(entry._id);
+    setShiftManuallyChanged(false);
+    setModalFarmerQuery('');
+    setMilkForm({
+      supplierId: entry.supplierId?._id || entry.supplierId || '',
+      milkProductId: entry.milkProductId || rateInfo.looseMilkProductId || rateInfo.milkProducts?.[0]?._id || '',
+      shift: entry.shift || getDefaultShiftByTime(),
+      milkType: entry.milkType || 'BUFFALO',
+      quantityLitres: String(entry.quantityLitres ?? ''),
+      fatPercent: String(entry.fatPercent ?? ''),
+      snfPercent: String(entry.snfPercent ?? '8.5'),
+      ratePerFat: String(entry.ratePerFat ?? getRatePerFatForType(entry.milkType)),
+      ratePerLitre: String(entry.ratePerLitre ?? ''),
+      qualityStatus: entry.qualityStatus || 'ACCEPTED',
+      paymentMethod: entry.paymentMethod || 'CREDIT',
+      paidAmount: entry.paymentMethod === 'CREDIT' ? '' : String(entry.paidAmount ?? ''),
+      notes: entry.notes || '',
     });
     setMilkOpen(true);
   };
 
+  const handleDeleteMilk = async () => {
+    if (!deleteMilkTarget || deletingMilk) return;
+    setDeletingMilk(true);
+    try {
+      await api.delete(`/plant/milk-collections/${deleteMilkTarget._id}`);
+      dispatch(addToast({ type: 'success', message: 'Milk entry deleted & tank/hisaab reversed' }));
+      setDeleteMilkTarget(null);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setDeletingMilk(false);
+    }
+  };
+
   const handleMilkFieldChange = (field, val) => {
+    if (field === 'shift') setShiftManuallyChanged(true);
     setMilkForm((prev) => {
       const next = { ...prev, [field]: val };
       if (field === 'milkType') {
@@ -327,8 +383,7 @@ export function MilkProcurementPage() {
             shopId: adminLocType === 'SHOP' ? adminShopId : null,
           };
 
-      await api.post('/plant/milk-collections', {
-        ...locPayload,
+      const payload = {
         supplierId: milkForm.supplierId,
         milkProductId: milkForm.milkProductId || undefined,
         shift: milkForm.shift,
@@ -342,9 +397,20 @@ export function MilkProcurementPage() {
         paymentMethod: milkForm.paymentMethod,
         ...(milkForm.paymentMethod !== 'CREDIT' && milkForm.paidAmount !== '' ? { paidAmount: Number(milkForm.paidAmount) } : {}),
         notes: milkForm.notes,
-      });
-      dispatch(addToast({ type: 'success', message: 'Milk collection saved & tank stock updated' }));
-      setMilkOpen(false);
+      };
+      if (editingMilkId) {
+        await api.patch(`/plant/milk-collections/${editingMilkId}`, payload);
+        dispatch(addToast({ type: 'success', message: 'Milk entry updated & tank/ledger synced' }));
+        setMilkOpen(false);
+        setEditingMilkId(null);
+      } else {
+        await api.post('/plant/milk-collections', { ...locPayload, ...payload });
+        dispatch(addToast({ type: 'success', message: 'Milk collection saved! Agle kisan ki entry karein' }));
+        setModalFarmerQuery('');
+        const nextShift = shiftManuallyChanged ? milkForm.shift : getDefaultShiftByTime();
+        setMilkForm(buildFreshMilkForm(nextShift, milkForm.milkProductId));
+        setTimeout(() => farmerSearchInputRef.current?.focus(), 0);
+      }
       loadData();
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
@@ -677,6 +743,30 @@ export function MilkProcurementPage() {
               render: (m) => <span className="font-bold text-[#166534]">{formatINR(m.totalAmount)}</span>,
             },
             { key: 'pay', header: 'Payment', render: (m) => <StatusBadge status={m.paymentStatus} /> },
+            {
+              key: 'act',
+              header: 'Actions',
+              render: (m) => (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEditMilkModal(m)}
+                    className="btn-secondary px-2 py-1 text-xs"
+                    title="Edit Milk Entry"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteMilkTarget(m)}
+                    className="inline-flex items-center justify-center rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
+                    title="Delete Milk Entry"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ),
+            },
           ]}
         />
       ) : (
@@ -745,7 +835,15 @@ export function MilkProcurementPage() {
       )}
 
       {/* Milk Collection Entry Modal */}
-      <Modal open={milkOpen} onClose={() => setMilkOpen(false)} title="Record Farmer Milk Collection" maxWidth="max-w-xl">
+      <Modal
+        open={milkOpen}
+        onClose={() => {
+          setMilkOpen(false);
+          setEditingMilkId(null);
+        }}
+        title={editingMilkId ? 'Edit Milk Collection Entry' : 'Record Farmer Milk Collection'}
+        maxWidth="max-w-xl"
+      >
         <form onSubmit={handleRecordMilk} className="space-y-4">
           <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#FFFDF5] p-3">
             <div className="flex items-center justify-between">
@@ -780,6 +878,7 @@ export function MilkProcurementPage() {
                   onClick={() => {
                     setMilkForm({ ...milkForm, supplierId: '' });
                     setModalFarmerQuery('');
+                    setTimeout(() => farmerSearchInputRef.current?.focus(), 0);
                   }}
                   className="btn-secondary px-2.5 py-1 text-xs"
                 >
@@ -791,6 +890,7 @@ export function MilkProcurementPage() {
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
                   <input
+                    ref={farmerSearchInputRef}
                     type="text"
                     autoFocus
                     value={modalFarmerQuery}
@@ -805,46 +905,49 @@ export function MilkProcurementPage() {
                     className="input-field bg-white pl-9"
                   />
                 </div>
-                <div className="max-h-44 divide-y divide-[#E5E7EB] overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white">
-                  {modalFilteredFarmers.length === 0 ? (
-                    <p className="p-3 text-center text-xs text-[#64748B]">
-                      Koi farmer nahi mila. Naam ya ID check karein.
-                    </p>
-                  ) : (
-                    modalFilteredFarmers.slice(0, 30).map((s) => (
-                      <button
-                        key={s._id}
-                        type="button"
-                        onClick={() => setMilkForm({ ...milkForm, supplierId: s._id })}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-[#F0FDF4]"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#14532D]">
-                            {s.farmerCode || 'FARMER'}
-                          </span>
-                          <div>
-                            <p className="font-semibold text-[#1F2937]">{s.name}</p>
-                            <p className="text-[11px] text-[#64748B]">
-                              {s.phone} {s.address ? `• ${s.address}` : ''}
-                            </p>
+                {modalFarmerQuery.trim().length > 0 && (
+                  <div className="max-h-44 divide-y divide-[#E5E7EB] overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white">
+                    {modalFilteredFarmers.length === 0 ? (
+                      <p className="p-3 text-center text-xs text-[#64748B]">
+                        Koi farmer nahi mila. Naam ya ID check karein.
+                      </p>
+                    ) : (
+                      modalFilteredFarmers.slice(0, 30).map((s) => (
+                        <button
+                          key={s._id}
+                          type="button"
+                          onClick={() => setMilkForm({ ...milkForm, supplierId: s._id })}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-[#F0FDF4]"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#14532D]">
+                              {s.farmerCode || 'FARMER'}
+                            </span>
+                            <div>
+                              <p className="font-semibold text-[#1F2937]">{s.name}</p>
+                              <p className="text-[11px] text-[#64748B]">
+                                {s.phone} {s.address ? `• ${s.address}` : ''}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <span className="font-semibold text-[#166534]">Select &rarr;</span>
-                      </button>
-                    ))
-                  )}
-                </div>
+                          <span className="font-semibold text-[#166534]">Select &rarr;</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label-text">Shift</label>
+              <label className="label-text">Shift (Auto / Editable)</label>
               <select value={milkForm.shift} onChange={(e) => handleMilkFieldChange('shift', e.target.value)} className="input-field">
                 <option value="MORNING">Morning</option>
                 <option value="EVENING">Evening</option>
               </select>
+              <p className="mt-1 text-[10px] text-[#64748B]">Auto: 4 AM–2 PM Morning • 2 PM–2 AM Evening</p>
             </div>
             <div>
               <label className="label-text">Milk Type</label>
@@ -963,9 +1066,18 @@ export function MilkProcurementPage() {
           </div>
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setMilkOpen(false)} className="btn-secondary">Cancel</button>
+            <button
+              type="button"
+              onClick={() => {
+                setMilkOpen(false);
+                setEditingMilkId(null);
+              }}
+              className="btn-secondary"
+            >
+              {editingMilkId ? 'Cancel' : 'Close'}
+            </button>
             <button type="submit" disabled={submittingMilk} className="btn-primary">
-              {submittingMilk ? 'Saving...' : 'Save Collection'}
+              {submittingMilk ? 'Saving...' : editingMilkId ? 'Update Milk Entry' : 'Save & Next Farmer'}
             </button>
           </div>
         </form>
@@ -1176,7 +1288,7 @@ export function MilkProcurementPage() {
                   <input
                     type="number"
                     step="0.01"
-                    min="1"
+                    min="0.01"
                     max={ledgerData.summary.pendingBalance}
                     required
                     placeholder="Amount (₹)"
@@ -1244,6 +1356,21 @@ export function MilkProcurementPage() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteMilkTarget)}
+        onClose={() => setDeleteMilkTarget(null)}
+        onConfirm={handleDeleteMilk}
+        loading={deletingMilk}
+        danger
+        title="Delete Milk Collection Entry"
+        message={
+          deleteMilkTarget
+            ? `Kya aap ${deleteMilkTarget.supplierId?.name || 'Farmer'} ki ${deleteMilkTarget.quantityLitres} L (${formatINR(deleteMilkTarget.totalAmount)}) wali milk entry delete karna chahte hain? Tank stock, farmer hisaab, aur Gala automatic reverse ho jayenge.`
+            : ''
+        }
+        confirmLabel="Delete & Reverse"
+      />
     </div>
   );
 }

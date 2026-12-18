@@ -28,7 +28,7 @@ export function AdminCatalogPage() {
         description: '',
         unit: 'Litre',
         packSize: '1',
-        purchasePrice: '45',
+        purchasePrice: '0',
         defaultSellingPrice: '60',
         taxRate: '0',
         minStock: '10',
@@ -108,7 +108,7 @@ export function AdminCatalogPage() {
         const payload = {
             ...prodForm,
             packSize: Number(prodForm.packSize || 1),
-            purchasePrice: Number(prodForm.purchasePrice),
+            purchasePrice: Number(prodForm.purchasePrice || 0),
             defaultSellingPrice: Number(prodForm.defaultSellingPrice),
             taxRate: Number(prodForm.taxRate || 0),
             minStock: Number(prodForm.minStock || 10),
@@ -195,10 +195,18 @@ export function AdminCatalogPage() {
             },
             {
                 key: 'price',
-                header: 'Buy / Sell',
+                header: 'Cost / Sell',
                 render: (p) => (<div>
                   <span className="font-bold text-[#166534]">{formatINR(p.defaultSellingPrice)}</span>
-                  <p className="text-[11px] text-[#64748B]">Cost: {formatINR(p.purchasePrice)}</p>
+                  <p className="text-[11px] text-[#64748B]">
+                    {p.costSource === 'MAKING_COST' ? (
+                      <>Cost: <strong className="text-amber-700">{formatINR(p.purchasePrice)}</strong> <span className="rounded bg-emerald-50 px-1 py-0.5 text-[10px] font-medium text-[#166534]">Auto Making</span></>
+                    ) : p.purchasePrice > 0 ? (
+                      <>Cost: {formatINR(p.purchasePrice)}</>
+                    ) : (
+                      <span className="text-[10px] text-[#94A3B8]">Cost: Auto on Production</span>
+                    )}
+                  </p>
                 </div>),
             },
             {
@@ -284,8 +292,9 @@ export function AdminCatalogPage() {
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <label className="label-text">Purchase (₹)</label>
-              <input type="number" step="0.01" min="0" required value={prodForm.purchasePrice} onChange={(e) => setProdForm({ ...prodForm, purchasePrice: e.target.value })} className="input-field"/>
+              <label className="label-text">Product Cost (₹)</label>
+              <input type="number" step="0.01" min="0" placeholder="Auto from Making Cost" value={prodForm.purchasePrice} onChange={(e) => setProdForm({ ...prodForm, purchasePrice: e.target.value })} className="input-field"/>
+              <p className="mt-1 text-[10px] text-[#64748B]">Production batch bante hi Making Cost se auto update hoga</p>
             </div>
             <div>
               <label className="label-text">Selling (₹)</label>

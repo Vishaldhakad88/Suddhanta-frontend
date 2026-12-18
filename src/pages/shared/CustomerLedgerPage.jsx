@@ -1,5 +1,6 @@
-import { Download, IndianRupee, MessageCircle, Plus, Search } from 'lucide-react';
+import { Download, IndianRupee, MessageCircle, Plus, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -20,7 +21,11 @@ export function CustomerLedgerPage() {
     const [activeCustomer, setActiveCustomer] = useState(null);
     const [ledgerData, setLedgerData] = useState(null);
     const [payOpen, setPayOpen] = useState(false);
-    const [payForm, setPayForm] = useState({ amount: '', paymentMethod: 'CASH', note: '' });
+    const [payForm, setPayForm] = useState({ amount: '', paymentMethod: 'CASH', paymentType: 'ADVANCE', note: '' });
+    const [deleteCustomerTarget, setDeleteCustomerTarget] = useState(null);
+    const [deletingCustomer, setDeletingCustomer] = useState(false);
+    const [deleteEntryTarget, setDeleteEntryTarget] = useState(null);
+    const [deletingEntry, setDeletingEntry] = useState(false);
     const [sharingId, setSharingId] = useState(null);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
@@ -85,6 +90,17 @@ export function CustomerLedgerPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
+    const openCollectModal = (customer) => {
+        setActiveCustomer(customer);
+        const isAdvance = (customer.outstandingBalance || 0) <= 0;
+        setPayForm({
+            amount: (customer.outstandingBalance || 0) > 0 ? String(customer.outstandingBalance) : '',
+            paymentMethod: 'CASH',
+            paymentType: isAdvance ? 'ADVANCE' : 'PAYMENT',
+            note: '',
+        });
+        setPayOpen(true);
+    };
     const [paying, setPaying] = useState(false);
     const handleCollectPayment = async (e) => {
         e.preventDefault();
@@ -97,12 +113,19 @@ export function CustomerLedgerPage() {
                 idempotencyKey: `cust-pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 amount: Number(payForm.amount),
                 paymentMethod: payForm.paymentMethod,
-                note: payForm.note || `Payment collected (${payForm.paymentMethod})`,
+                paymentType: payForm.paymentType,
+                note: payForm.note || undefined,
             });
-            dispatch(addToast({ type: 'success', message: 'Payment collected and Gala updated' }));
+            dispatch(addToast({
+                type: 'success',
+                message: payForm.paymentType === 'ADVANCE'
+                    ? 'Advance / Pre-payment jama ho gaya & Gala update hua!'
+                    : 'Payment collected and Gala updated',
+            }));
             setPayOpen(false);
-            setPayForm({ amount: '', paymentMethod: 'CASH', note: '' });
-            openLedger(activeCustomer);
+            setPayForm({ amount: '', paymentMethod: 'CASH', paymentType: 'ADVANCE', note: '' });
+            if (ledgerData)
+                openLedger(activeCustomer);
             loadCustomers();
         }
         catch (err) {
@@ -110,6 +133,47 @@ export function CustomerLedgerPage() {
         }
         finally {
             setPaying(false);
+        }
+    };
+    const handleDeleteCustomer = async () => {
+        if (!deleteCustomerTarget || deletingCustomer)
+            return;
+        setDeletingCustomer(true);
+        try {
+            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
+            await api.delete(`/customers/${deleteCustomerTarget._id}${shopParam}`);
+            dispatch(addToast({ type: 'success', message: 'Customer removed from ledger' }));
+            if (activeCustomer?._id === deleteCustomerTarget._id) {
+                setActiveCustomer(null);
+                setLedgerData(null);
+            }
+            setDeleteCustomerTarget(null);
+            loadCustomers();
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setDeletingCustomer(false);
+        }
+    };
+    const handleDeleteLedgerEntry = async () => {
+        if (!activeCustomer || !deleteEntryTarget || deletingEntry)
+            return;
+        setDeletingEntry(true);
+        try {
+            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
+            await api.delete(`/customers/${activeCustomer._id}/ledger/${deleteEntryTarget._id}${shopParam}`);
+            dispatch(addToast({ type: 'success', message: 'Ledger entry deleted & balance/Gala updated' }));
+            setDeleteEntryTarget(null);
+            await openLedger(activeCustomer);
+            loadCustomers();
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setDeletingEntry(false);
         }
     };
     const sendWhatsAppDirect = async (customer) => {
@@ -193,10 +257,10 @@ export function CustomerLedgerPage() {
             },
             {
                 key: 'out',
-                header: 'Outstanding',
-                render: (c) => (<span className={c.outstandingBalance > 0 ? 'font-bold text-red-600' : 'font-semibold text-emerald-700'}>
-                {formatINR(c.outstandingBalance)}
-              </span>),
+                header: 'Balance (Due / Adv)',
+                render: (c) => c.outstandingBalance < 0 ? (<span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-[#14532D]">
+                    Advance: {formatINR(Math.abs(c.outstandingBalance))}
+                  </span>) : c.outstandingBalance > 0 ? (<span className="font-bold text-red-600">Due: {formatINR(c.outstandingBalance)}</span>) : (<span className="text-xs font-semibold text-[#64748B]">Clear (₹0)</span>),
             },
             {
                 key: 'act',
@@ -205,18 +269,24 @@ export function CustomerLedgerPage() {
                 <button type="button" onClick={() => openLedger(c)} className="btn-secondary px-2.5 py-1 text-xs">
                   View Ledger
                 </button>
+                <button type="button" onClick={() => openCollectModal(c)} className="btn-primary px-2.5 py-1 text-xs">
+                  <IndianRupee className="h-3.5 w-3.5"/> Advance / Pay
+                </button>
                 <button type="button" disabled={sharingId === c._id} onClick={() => sendWhatsAppDirect(c)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#166534] hover:bg-emerald-100 disabled:opacity-50" title="Send Udhar & History on WhatsApp">
                   <MessageCircle className="h-3.5 w-3.5"/> {sharingId === c._id ? 'Opening...' : 'WhatsApp'}
+                </button>
+                <button type="button" onClick={() => setDeleteCustomerTarget(c)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-100" title="Delete Customer from Ledger">
+                  <Trash2 className="h-3.5 w-3.5"/> Delete
                 </button>
               </div>),
             },
         ]}/>
 
       {/* Ledger Detail Modal */}
-      <Modal open={Boolean(activeCustomer)} onClose={() => {
+      <Modal open={Boolean(activeCustomer) && Boolean(ledgerData) && !payOpen && !deleteEntryTarget} onClose={() => {
             setActiveCustomer(null);
             setLedgerData(null);
-        }} title={`Monthly Udhar Ledger — ${activeCustomer?.name || ''}`} maxWidth="max-w-3xl">
+        }} title={`Monthly Account & Ledger — ${activeCustomer?.name || ''}`} maxWidth="max-w-3xl">
         {activeCustomer && ledgerData && (<div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3">
@@ -224,13 +294,16 @@ export function CustomerLedgerPage() {
                 <p className="text-lg font-bold">{formatINR(ledgerData.summary.totalPurchase)}</p>
               </div>
               <div className="rounded-lg border border-[#E5E7EB] bg-[#F0FDF4] p-3">
-                <p className="text-xs text-[#64748B]">Total Paid</p>
+                <p className="text-xs text-[#64748B]">Total Paid / Advance</p>
                 <p className="text-lg font-bold text-[#166534]">{formatINR(ledgerData.summary.totalPaid)}</p>
               </div>
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3">
-                <p className="text-xs text-red-700">Outstanding</p>
-                <p className="text-lg font-bold text-red-700">{formatINR(ledgerData.summary.outstanding)}</p>
-              </div>
+              {ledgerData.summary.outstanding < 0 ? (<div className="rounded-lg border border-emerald-300 bg-[#F0FDF4] p-3">
+                  <p className="text-xs font-semibold text-[#166534]">Advance Balance (Pre-Paid)</p>
+                  <p className="text-lg font-bold text-[#14532D]">{formatINR(Math.abs(ledgerData.summary.outstanding))}</p>
+                </div>) : (<div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                  <p className="text-xs text-red-700">Outstanding (Due)</p>
+                  <p className="text-lg font-bold text-red-700">{formatINR(ledgerData.summary.outstanding)}</p>
+                </div>)}
             </div>
 
             <div className="flex flex-wrap justify-end gap-2">
@@ -248,8 +321,8 @@ export function CustomerLedgerPage() {
               <button onClick={() => downloadPdf(activeCustomer._id)} className="btn-secondary text-xs">
                 <Download className="h-4 w-4"/> PDF Statement
               </button>
-              <button onClick={() => setPayOpen(true)} className="btn-primary text-xs">
-                <IndianRupee className="h-4 w-4"/> Collect Payment
+              <button onClick={() => openCollectModal(activeCustomer)} className="btn-primary text-xs">
+                <IndianRupee className="h-4 w-4"/> Add Advance / Pay
               </button>
             </div>
 
@@ -259,17 +332,53 @@ export function CustomerLedgerPage() {
                 { key: 'nt', header: 'Note', render: (e) => <span className="text-xs">{e.note}</span> },
                 { key: 'db', header: 'Debit', render: (e) => (e.debitAmount ? formatINR(e.debitAmount) : '-') },
                 { key: 'cr', header: 'Credit', render: (e) => (e.creditAmount ? <span className="text-emerald-700">{formatINR(e.creditAmount)}</span> : '-') },
-                { key: 'bl', header: 'Balance', render: (e) => <span className="font-semibold">{formatINR(e.balanceAfter)}</span> },
+                {
+                    key: 'bl',
+                    header: 'Balance',
+                    render: (e) => e.balanceAfter < 0 ? (<span className="font-semibold text-[#166534]">{formatINR(Math.abs(e.balanceAfter))} Adv</span>) : e.balanceAfter > 0 ? (<span className="font-semibold text-red-600">{formatINR(e.balanceAfter)} Due</span>) : (<span className="text-[#64748B]">₹0</span>),
+                },
+                {
+                    key: 'del',
+                    header: '',
+                    render: (e) => ['PAYMENT', 'OPENING', 'ADJUSTMENT'].includes(e.entryType) ? (<button type="button" onClick={() => setDeleteEntryTarget(e)} className="rounded p-1 text-red-600 hover:bg-red-50" title="Delete Ledger Entry">
+                          <Trash2 className="h-3.5 w-3.5"/>
+                        </button>) : (<span className="text-[10px] text-[#94A3B8]" title="Counter Sales se Cancel/Return karein">POS</span>),
+                },
             ]}/>
           </div>)}
       </Modal>
 
-      {/* Collect Payment Modal */}
-      <Modal open={payOpen} onClose={() => setPayOpen(false)} title="Collect Customer Payment">
+      {/* Collect Payment / Advance Pre-Payment Modal */}
+      <Modal open={payOpen} onClose={() => setPayOpen(false)} title={`Advance / Collect Payment — ${activeCustomer?.name || ''}`}>
         <form onSubmit={handleCollectPayment} className="space-y-4">
+          {activeCustomer && (<div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] px-3 py-2 text-xs">
+              Current Account:{' '}
+              {activeCustomer.outstandingBalance < 0 ? (<strong className="text-[#166534]">Advance {formatINR(Math.abs(activeCustomer.outstandingBalance))}</strong>) : activeCustomer.outstandingBalance > 0 ? (<strong className="text-red-600">Due (Udhar) {formatINR(activeCustomer.outstandingBalance)}</strong>) : (<strong>₹0 (Clear)</strong>)}
+            </div>)}
+          <div>
+            <label className="label-text">Entry Type</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setPayForm({ ...payForm, paymentType: 'ADVANCE' })} className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${payForm.paymentType === 'ADVANCE' ? 'border-[#166534] bg-[#166534] text-white' : 'border-[#E5E7EB] bg-white text-[#1F2937]'}`}>
+                Advance / Pre-Payment
+              </button>
+              <button type="button" onClick={() => setPayForm({ ...payForm, paymentType: 'PAYMENT' })} className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${payForm.paymentType === 'PAYMENT' ? 'border-[#166534] bg-[#166534] text-white' : 'border-[#E5E7EB] bg-white text-[#1F2937]'}`}>
+                Udhar Payment Vasooli
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-[#64748B]">
+              {payForm.paymentType === 'ADVANCE'
+                ? 'Customer ka advance jama hoga — roj POS billing me isme se automatically minus hota rahega.'
+                : 'Purana udhar jama hoga (agar extra diya to baaki Advance me judega).'}
+            </p>
+          </div>
           <div>
             <label className="label-text">Amount (₹)</label>
-            <input type="number" step="0.01" min="0.01" required value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} className="input-field" placeholder="Enter received amount"/>
+            <input type="number" step="0.01" min="0.01" required value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} className="input-field" placeholder="e.g. 3000 for advance / pre-payment"/>
+            {payForm.paymentType === 'ADVANCE' && (<div className="mt-1.5 flex flex-wrap gap-1.5">
+                {[1000, 2000, 3000, 5000].map((amt) => (<button key={amt} type="button" onClick={() => setPayForm({ ...payForm, amount: String(amt) })} className="rounded border border-emerald-200 bg-[#F0FDF4] px-2 py-0.5 text-[11px] font-semibold text-[#166534] hover:bg-emerald-100">
+                    ₹{amt}
+                  </button>))}
+              </div>)}
           </div>
           <div>
             <label className="label-text">Payment Mode (Updates Selected Gala)</label>
@@ -280,11 +389,11 @@ export function CustomerLedgerPage() {
           </div>
           <div>
             <label className="label-text">Note</label>
-            <input value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} className="input-field" placeholder="Optional reference"/>
+            <input value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} className="input-field" placeholder={payForm.paymentType === 'ADVANCE' ? 'e.g. Advance / Pre-payment deposit' : 'Optional reference'}/>
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPayOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" disabled={paying} className="btn-primary">{paying ? 'Collecting...' : 'Confirm Payment'}</button>
+            <button type="submit" disabled={paying} className="btn-primary">{paying ? 'Saving...' : payForm.paymentType === 'ADVANCE' ? 'Save Advance' : 'Confirm Payment'}</button>
           </div>
         </form>
       </Modal>
@@ -320,5 +429,29 @@ export function CustomerLedgerPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Delete Customer Confirm */}
+      <ConfirmDialog
+        open={Boolean(deleteCustomerTarget)}
+        onClose={() => setDeleteCustomerTarget(null)}
+        onConfirm={handleDeleteCustomer}
+        loading={deletingCustomer}
+        danger
+        title="Delete Customer from Ledger"
+        message={deleteCustomerTarget ? `Kya aap "${deleteCustomerTarget.name}" (${deleteCustomerTarget.phone}) ko is shop ke Customer Ledger se delete karna chahte hain? (Balance ₹0 hona zaroori hai.)` : ''}
+        confirmLabel="Yes, Delete Customer"
+      />
+
+      {/* Delete Single Ledger Entry Confirm */}
+      <ConfirmDialog
+        open={Boolean(deleteEntryTarget)}
+        onClose={() => setDeleteEntryTarget(null)}
+        onConfirm={handleDeleteLedgerEntry}
+        loading={deletingEntry}
+        danger
+        title="Delete Ledger Entry"
+        message={deleteEntryTarget ? `Kya aap "${deleteEntryTarget.note || deleteEntryTarget.entryType}" entry ko delete karna chahte hain? Agar payment/advance entry thi to Cash/Online Gala me reversal aur customer balance recalculate ho jayega.` : ''}
+        confirmLabel="Yes, Delete Entry"
+      />
     </div>);
 }

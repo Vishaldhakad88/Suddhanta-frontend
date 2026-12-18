@@ -44,7 +44,7 @@ export function AdminReportsPage() {
     }, [loadReport]);
     useEffect(() => {
         if (user?.role === 'SUPER_ADMIN') {
-            api.get('/admin/shops').then((res) => setShops(res.data.data || []));
+            api.get('/admin/shops').then((res) => setShops(res.data.data || [])).catch(() => {});
         }
     }, [user?.role]);
     const sortedProducts = useMemo(() => {

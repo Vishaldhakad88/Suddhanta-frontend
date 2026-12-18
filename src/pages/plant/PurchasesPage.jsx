@@ -119,17 +119,17 @@ export function PurchasesPage() {
           {user?.role === 'SUPER_ADMIN' && (<div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label-text">Location</label>
-                <select value={form.locationType} onChange={(e) => setForm({ ...form, locationType: e.target.value })} className="input-field">
+                <select value={form.locationType} onChange={(e) => setForm({ ...form, locationType: e.target.value, supplierId: '' })} className="input-field">
                   <option value="PLANT">Plant</option>
                   <option value="SHOP">Shop</option>
                 </select>
               </div>
               <div>
                 <label className="label-text">Unit</label>
-                {form.locationType === 'PLANT' ? (<select required value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value })} className="input-field">
+                {form.locationType === 'PLANT' ? (<select required value={form.plantId} onChange={(e) => setForm({ ...form, plantId: e.target.value, supplierId: '' })} className="input-field">
                     <option value="">Select Plant...</option>
                     {plants.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
-                  </select>) : (<select required value={form.shopId} onChange={(e) => setForm({ ...form, shopId: e.target.value })} className="input-field">
+                  </select>) : (<select required value={form.shopId} onChange={(e) => setForm({ ...form, shopId: e.target.value, supplierId: '' })} className="input-field">
                     <option value="">Select Shop...</option>
                     {shops.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
                   </select>)}
@@ -141,7 +141,15 @@ export function PurchasesPage() {
               <label className="label-text">Supplier</label>
               <select required value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })} className="input-field">
                 <option value="">Select Supplier...</option>
-                {suppliers.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
+                {suppliers
+                    .filter((s) => {
+                    if (user?.role !== 'SUPER_ADMIN')
+                        return true;
+                    if (form.locationType === 'SHOP')
+                        return !form.shopId || String(s.shopId || '') === String(form.shopId);
+                    return !s.shopId && (!form.plantId || String(s.plantId || '') === String(form.plantId));
+                })
+                    .map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
               </select>
             </div>
             <div>

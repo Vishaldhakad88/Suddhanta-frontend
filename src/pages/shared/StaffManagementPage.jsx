@@ -355,18 +355,20 @@ export function StaffManagementPage() {
               header: 'Actions',
               render: (u) => (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => toggleStatus(u)}
-                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                      u.isActive
-                        ? 'border-red-200 text-red-600 hover:bg-red-50'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                    }`}
-                  >
-                    <Power className="h-3.5 w-3.5" />
-                    {u.isActive ? 'Deactivate' : 'Activate'}
-                  </button>
+                  {String(u._id) !== String(user?.id) && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatus(u)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                        u.isActive
+                          ? 'border-red-200 text-red-600 hover:bg-red-50'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                      }`}
+                    >
+                      <Power className="h-3.5 w-3.5" />
+                      {u.isActive ? 'Deactivate' : 'Activate'}
+                    </button>
+                  )}
                   {!u.isActive && String(u._id) !== String(user?.id) && (
                     <button
                       type="button"

@@ -39,11 +39,14 @@ export function buildWhatsAppInvoiceUrl(params) {
     if (cleanPhone.length === 10) {
         return `https://wa.me/91${cleanPhone}?text=${text}`;
     }
+    if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) {
+        return `https://wa.me/${cleanPhone}?text=${text}`;
+    }
     return `https://wa.me/?text=${text}`;
 }
 export function buildWhatsAppLedgerUrl(params) {
     const entries = Array.isArray(params.entries) ? params.entries : [];
-    const recentEntries = entries.slice(-12);
+    const recentEntries = entries.slice(0, 12).reverse();
     const historyLines = recentEntries.length
         ? recentEntries.map((e) => {
             const dt = formatDate(e.createdAt);
@@ -51,22 +54,33 @@ export function buildWhatsAppLedgerUrl(params) {
                 ? `+Udhar ₹${Number(e.debitAmount).toFixed(2)}`
                 : `-Jama ₹${Number(e.creditAmount || 0).toFixed(2)}`;
             const notePart = e.note ? ` (${e.note})` : '';
-            return `• ${dt}: ${amtLabel}${notePart} | Bal: ₹${Number(e.balanceAfter || 0).toFixed(2)}`;
+            const bal = Number(e.balanceAfter || 0);
+            const balLabel = bal < 0 ? `₹${Math.abs(bal).toFixed(2)} Adv` : bal > 0 ? `₹${bal.toFixed(2)} Due` : '₹0';
+            return `• ${dt}: ${amtLabel}${notePart} | Bal: ${balLabel}`;
         })
         : ['• Koi purani entry nahi hai.'];
+    const netBal = Number(params.outstanding || 0);
+    const balanceHeaderLine = netBal < 0
+        ? `*Baaki Advance (Pre-Paid): ₹${Math.abs(netBal).toFixed(2)}*`
+        : `*Baaki Udhar (Due): ₹${netBal.toFixed(2)}*`;
+    const closingLine = netBal < 0
+        ? `Aapka ₹${Math.abs(netBal).toFixed(2)} advance jama hai. Dhanyawad!`
+        : netBal > 0
+            ? `Kripya baaki rashi ₹${netBal.toFixed(2)} jama karwane ki kripa karein. Dhanyawad!`
+            : `Aapka poora hisaab clear hai. Dhanyawad!`;
     const lines = [
-        `*SUDDHANTA DAIRY - UDHAAR STATEMENT*`,
+        `*SUDDHANTA DAIRY - MONTHLY STATEMENT*`,
         ...(params.shopName ? [`Shop: ${params.shopName}`] : []),
         `Customer: ${params.customerName}`,
         `--------------------------`,
         `Total Kharidari: ₹${Number(params.totalPurchase || 0).toFixed(2)}`,
-        `Total Jama (Paid): ₹${Number(params.totalPaid || 0).toFixed(2)}`,
-        `*Baaki Udhar (Due): ₹${Number(params.outstanding || 0).toFixed(2)}*`,
+        `Total Jama (Paid/Adv): ₹${Number(params.totalPaid || 0).toFixed(2)}`,
+        balanceHeaderLine,
         `--------------------------`,
         `*Purani History${entries.length > 12 ? ` (Last 12 of ${entries.length})` : ''}:*`,
         ...historyLines,
         `--------------------------`,
-        `Kripya baaki rashi ₹${Number(params.outstanding || 0).toFixed(2)} jama karwane ki kripa karein. Dhanyawad!`,
+        closingLine,
     ];
     const text = encodeURIComponent(lines.join('\n'));
     const cleanPhone = (params.phone || '').replace(/\D/g, '');

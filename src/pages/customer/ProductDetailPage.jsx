@@ -69,7 +69,7 @@ export function ProductDetailPage() {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#F0FDF4] px-3 py-1 text-xs font-bold text-[#134E2A]">
-                {typeof product.categoryId === 'object' ? product.categoryId.name : 'Dairy'}
+                {product.categoryId?.name || 'Dairy'}
               </span>
               <span className="rounded-full bg-[#FEF3C7] px-2.5 py-1 text-[11px] font-bold text-[#92400E]">
                 Shelf Life: {product.shelfLifeDays} days

@@ -55,7 +55,15 @@ export function ProductionPage() {
         qs.set('locationType', locType);
         if (locType === 'PLANT' && pid) qs.set('plantId', pid);
         if (locType === 'SHOP' && sid) qs.set('shopId', sid);
-        if ((locType === 'PLANT' && !pid) || (locType === 'SHOP' && !sid)) return;
+        if ((locType === 'PLANT' && !pid) || (locType === 'SHOP' && !sid)) {
+          setMilkTankLitres(0);
+          setAvgMilkFat(0);
+          setAvgRatePerFat(0);
+          setAvgMilkRate(0);
+          setMilkCostSource('');
+          setForm((prev) => ({ ...prev, milkCostPerLitre: '0' }));
+          return;
+        }
       }
       const res = await api.get(`/plant/milk-rates?${qs.toString()}`);
       const d = res.data.data || {};
@@ -68,13 +76,13 @@ export function ProductionPage() {
       setAvgRatePerFat(ratePerFat);
       setAvgMilkRate(rate);
       setMilkCostSource(d.milkCostSource || '');
-      if (rate > 0) {
-        setForm((prev) => ({ ...prev, milkCostPerLitre: String(rate) }));
-      }
+      setForm((prev) => ({ ...prev, milkCostPerLitre: String(rate) }));
     } catch {
       setMilkTankLitres(0);
       setAvgMilkRate(0);
       setAvgMilkFat(0);
+      setAvgRatePerFat(0);
+      setForm((prev) => ({ ...prev, milkCostPerLitre: '0' }));
     }
   }, [user?.role]);
 
@@ -102,14 +110,12 @@ export function ProductionPage() {
       if (sList.length) setShops(sList);
 
       if (user?.role === 'SUPER_ADMIN') {
-        const defaultPid = pList[0]?._id || '';
-        const defaultSid = sList[0]?._id || '';
-        setForm((prev) => {
-          const nextPid = prev.plantId || defaultPid;
-          const nextSid = prev.shopId || defaultSid;
-          loadMilkTank(prev.locationType, nextPid, nextSid);
-          return { ...prev, plantId: nextPid, shopId: nextSid };
-        });
+        const nextPid = form.plantId || pList[0]?._id || '';
+        const nextSid = form.shopId || sList[0]?._id || '';
+        if (nextPid !== form.plantId || nextSid !== form.shopId) {
+          setForm((prev) => ({ ...prev, plantId: prev.plantId || nextPid, shopId: prev.shopId || nextSid }));
+        }
+        loadMilkTank(form.locationType, nextPid, nextSid);
       } else {
         loadMilkTank(isShopUser ? 'SHOP' : 'PLANT', user?.plantId, user?.shopId);
       }
@@ -214,7 +220,7 @@ export function ProductionPage() {
         productionCost: liveCalc.totalCost,
         notes: form.notes,
       });
-      dispatch(addToast({ type: 'success', message: 'Production batch recorded: farmer milk deducted & cost/profit calculated' }));
+      dispatch(addToast({ type: 'success', message: 'Production batch recorded: milk deducted & product making cost updated' }));
       setModalOpen(false);
       loadData();
     } catch (err) {
@@ -401,7 +407,7 @@ export function ProductionPage() {
         ]}
       />
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Production Batch (Cost & Profit Calculator)" maxWidth="max-w-2xl">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Production Batch" maxWidth="max-w-2xl">
         <form onSubmit={handleCreate} className="space-y-4">
           {user?.role === 'SUPER_ADMIN' && (
             <div className="grid grid-cols-2 gap-3">
@@ -483,6 +489,9 @@ export function ProductionPage() {
           )}
 
           <div className="rounded-lg border border-emerald-200 bg-[#F0FDF4]/60 px-3 py-2 text-[11px] text-[#14532D]">
+            {milkTankLitres !== null && (
+              <>Available Tank: <strong>{milkTankLitres} L</strong> • </>
+            )}
             Tank Avg Fat: <strong>{avgMilkFat}%</strong> • Avg ₹/Fat: <strong>{formatINR(avgRatePerFat)}</strong> &rarr; Auto Milk Rate: <strong>{formatINR(form.milkCostPerLitre)} / L</strong>
           </div>
 
@@ -562,50 +571,6 @@ export function ProductionPage() {
             <div>
               <label className="label-text">Expiry Date</label>
               <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="input-field" />
-            </div>
-          </div>
-
-          {/* Live Cost & Profit Calculation Box */}
-          <div className="rounded-xl border border-emerald-200 bg-[#F0FDF4] p-4 text-xs">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2">
-              <span className="font-bold text-[#14532D]">Live Cost &amp; Profit Estimate</span>
-              {milkTankLitres !== null && (
-                <span className="text-[#475569]">
-                  Tank Stock: <strong className={Number(form.inputMilkLitres) > milkTankLitres ? 'text-red-600' : 'text-[#14532D]'}>{milkTankLitres} L</strong>
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <p className="text-[#64748B]">Milk + Extra Cost</p>
-                <p className="font-bold text-[#1F2937]">{formatINR(liveCalc.totalCost)}</p>
-                <p className="text-[10px] text-[#64748B]">{formatINR(liveCalc.milkCost)} + {formatINR(liveCalc.extra)}</p>
-              </div>
-              <div>
-                <p className="text-[#64748B]">Cost / {selectedProduct?.unit || 'Unit'} (Lagat)</p>
-                <p className="text-sm font-bold text-amber-700">{formatINR(liveCalc.costPerUnit)}</p>
-                <p className="text-[10px] text-[#64748B]">{liveCalc.milkPerUnit} L milk / {selectedProduct?.unit || 'unit'}</p>
-              </div>
-              <div>
-                <p className="text-[#64748B]">Selling Rate</p>
-                <p className="text-sm font-bold text-[#1F2937]">{selectedProduct ? formatINR(liveCalc.sellingPrice) : 'Select product'}</p>
-                <p className="text-[10px] text-[#64748B]">Catalog / Shop Rate</p>
-              </div>
-              <div>
-                <p className="text-[#64748B]">Profit on Selling</p>
-                {selectedProduct ? (
-                  <>
-                    <p className={`text-sm font-bold ${liveCalc.profitPerUnit >= 0 ? 'text-[#166534]' : 'text-red-600'}`}>
-                      {liveCalc.profitPerUnit >= 0 ? '+' : ''}{formatINR(liveCalc.profitPerUnit)} / {selectedProduct.unit}
-                    </p>
-                    <p className="text-[10px] text-[#475569]">
-                      Batch Total: <strong>{formatINR(liveCalc.totalBatchProfit)}</strong> ({liveCalc.marginPercent}%)
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-[#64748B]">-</p>
-                )}
-              </div>
             </div>
           </div>
 

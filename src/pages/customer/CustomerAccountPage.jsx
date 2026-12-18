@@ -287,7 +287,7 @@ export function CustomerAccountPage() {
               </div>
             </div>
 
-            {!['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(trackOrderDetail.order.orderStatus) && (<button onClick={() => handleCancelOrder(trackOrderDetail.order._id)} className="btn-danger w-full text-xs">
+            {!['OUT_FOR_DELIVERY', 'DELIVERED', 'COMPLETED', 'CANCELLED'].includes(trackOrderDetail.order.orderStatus) && (<button onClick={() => handleCancelOrder(trackOrderDetail.order._id)} className="btn-danger w-full text-xs">
                 Cancel Order
               </button>)}
           </div>)}
