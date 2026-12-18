@@ -13,6 +13,9 @@ export function DeliveryDashboardPage() {
     const [otpTarget, setOtpTarget] = useState(null);
     const [deliveryOtp, setDeliveryOtp] = useState('');
     const [codCollected, setCodCollected] = useState('');
+    const [failTarget, setFailTarget] = useState(null);
+    const [failReason, setFailReason] = useState('');
+    const [submitting, setSubmitting] = useState(false);
     const loadDeliveries = useCallback(async () => {
         setLoading(true);
         try {
@@ -30,6 +33,9 @@ export function DeliveryDashboardPage() {
         loadDeliveries();
     }, [loadDeliveries]);
     const updateStatus = async (assignmentId, status, extra) => {
+        if (submitting)
+            return false;
+        setSubmitting(true);
         try {
             await api.post(`/orders/delivery/${assignmentId}/status`, { status, ...extra });
             dispatch(addToast({ type: 'success', message: `Delivery marked ${status.replace(/_/g, ' ')}` }));
@@ -40,6 +46,9 @@ export function DeliveryDashboardPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
             return false;
         }
+        finally {
+            setSubmitting(false);
+        }
     };
     const handleCompleteDelivery = async (e) => {
         e.preventDefault();
@@ -47,11 +56,22 @@ export function DeliveryDashboardPage() {
             return;
         const ok = await updateStatus(otpTarget._id, 'DELIVERED', {
             deliveryOtp,
-            codAmountCollected: otpTarget.orderId?.paymentMethod === 'COD' ? Number(codCollected || otpTarget.codAmountToCollect) : 0,
+            codAmountCollected: otpTarget.orderId?.paymentMethod === 'COD' ? (codCollected !== '' ? Number(codCollected) : otpTarget.codAmountToCollect) : 0,
         });
         if (ok) {
             setOtpTarget(null);
             setDeliveryOtp('');
+            setCodCollected('');
+        }
+    };
+    const handleFailDelivery = async (e) => {
+        e.preventDefault();
+        if (!failTarget)
+            return;
+        const ok = await updateStatus(failTarget._id, 'FAILED', { failureReason: failReason.trim() || 'Customer unavailable' });
+        if (ok) {
+            setFailTarget(null);
+            setFailReason('');
         }
     };
     if (loading) {
@@ -109,45 +129,65 @@ export function DeliveryDashboardPage() {
               </div>
 
               {/* Large Touch Buttons */}
-              {d.status === 'ASSIGNED' && (<button onClick={() => updateStatus(d._id, 'ACCEPTED')} className="btn-primary w-full py-3 text-base">
+              {d.status === 'ASSIGNED' && (<button disabled={submitting} onClick={() => updateStatus(d._id, 'ACCEPTED')} className="btn-primary w-full py-3 text-base">
                   <CheckCircle2 className="h-5 w-5"/> Accept Delivery
                 </button>)}
-              {d.status === 'ACCEPTED' && (<button onClick={() => updateStatus(d._id, 'PICKED_UP')} className="btn-primary w-full py-3 text-base">
+              {d.status === 'ACCEPTED' && (<button disabled={submitting} onClick={() => updateStatus(d._id, 'PICKED_UP')} className="btn-primary w-full py-3 text-base">
                   <Package className="h-5 w-5"/> Mark Picked Up from Shop
                 </button>)}
-              {d.status === 'PICKED_UP' && (<button onClick={() => updateStatus(d._id, 'OUT_FOR_DELIVERY')} className="btn-primary w-full py-3 text-base">
+              {d.status === 'PICKED_UP' && (<button disabled={submitting} onClick={() => updateStatus(d._id, 'OUT_FOR_DELIVERY')} className="btn-primary w-full py-3 text-base">
                   <Truck className="h-5 w-5"/> Start Out For Delivery
                 </button>)}
               {d.status === 'OUT_FOR_DELIVERY' && (<div className="grid grid-cols-2 gap-2">
-                  <button onClick={() => {
+                  <button disabled={submitting} onClick={() => {
                         setOtpTarget(d);
+                        setDeliveryOtp('');
                         setCodCollected(String(d.codAmountToCollect || 0));
                     }} className="btn-primary py-3 text-sm">
                     <CheckCircle2 className="h-4 w-4"/> Complete (OTP)
                   </button>
-                  <button onClick={() => updateStatus(d._id, 'FAILED', { failureReason: 'Customer unavailable' })} className="btn-danger py-3 text-sm">
+                  <button disabled={submitting} onClick={() => {
+                        setFailTarget(d);
+                        setFailReason('');
+                    }} className="btn-danger py-3 text-sm">
                     <XCircle className="h-4 w-4"/> Mark Failed
                   </button>
                 </div>)}
             </div>);
         }))}
 
-      <Modal open={Boolean(otpTarget)} onClose={() => setOtpTarget(null)} title={`Complete Delivery — ${otpTarget?.orderId?.orderNumber || ''}`}>
+      <Modal open={Boolean(otpTarget)} onClose={() => { setOtpTarget(null); setDeliveryOtp(''); setCodCollected(''); }} title={`Complete Delivery — ${otpTarget?.orderId?.orderNumber || ''}`}>
         <form onSubmit={handleCompleteDelivery} className="space-y-4">
           <div>
             <label className="label-text">Customer Delivery OTP</label>
-            <input required value={deliveryOtp} onChange={(e) => setDeliveryOtp(e.target.value)} className="input-field font-mono text-lg tracking-widest" placeholder="Enter 6-digit OTP"/>
+            <input required minLength={4} value={deliveryOtp} onChange={(e) => setDeliveryOtp(e.target.value)} className="input-field font-mono text-lg tracking-widest" placeholder="Enter 6-digit OTP"/>
             <p className="mt-1 text-[11px] text-[#64748B]">
               Customer ko unke Website → My Account → My Orders me dikhne wala 6-digit Delivery OTP pooch kar dalein.
             </p>
           </div>
           {otpTarget?.orderId?.paymentMethod === 'COD' && (<div>
               <label className="label-text">Cash Collected (₹)</label>
-              <input type="number" required value={codCollected} onChange={(e) => setCodCollected(e.target.value)} className="input-field"/>
+              <input type="number" step="0.01" min="0" required value={codCollected} onChange={(e) => setCodCollected(e.target.value)} className="input-field"/>
             </div>)}
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setOtpTarget(null)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Verify OTP & Mark Delivered</button>
+            <button type="button" onClick={() => { setOtpTarget(null); setDeliveryOtp(''); setCodCollected(''); }} className="btn-secondary">Cancel</button>
+            <button type="submit" disabled={submitting} className="btn-primary">{submitting ? 'Verifying...' : 'Verify OTP & Mark Delivered'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(failTarget)} onClose={() => { setFailTarget(null); setFailReason(''); }} title={`Cancel / Mark Delivery Failed — ${failTarget?.orderId?.orderNumber || ''}`}>
+        <form onSubmit={handleFailDelivery} className="space-y-4">
+          <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            Warning: Marking failed will cancel this order and release reserved stock back to the shop.
+          </p>
+          <div>
+            <label className="label-text">Failure Reason</label>
+            <input required minLength={3} value={failReason} onChange={(e) => setFailReason(e.target.value)} className="input-field" placeholder="e.g. Customer unavailable / Wrong address"/>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => { setFailTarget(null); setFailReason(''); }} className="btn-secondary">Back</button>
+            <button type="submit" disabled={submitting} className="btn-danger">{submitting ? 'Updating...' : 'Confirm Mark Failed'}</button>
           </div>
         </form>
       </Modal>

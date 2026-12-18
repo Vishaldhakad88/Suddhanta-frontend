@@ -188,8 +188,7 @@ export function PosBillingPage() {
         const line = cart.find((c) => c.product._id === productId);
         if (!line || !Number.isFinite(rupees) || rupees <= 0)
             return;
-        const unitPrice = line.product.sellingPrice ?? line.product.defaultSellingPrice;
-        const effectiveUnitPrice = unitPrice * (1 + (line.product.taxRate || 0) / 100);
+        const effectiveUnitPrice = getEffectiveUnitPrice(line.product);
         if (effectiveUnitPrice <= 0)
             return;
         const qty = Number((rupees / effectiveUnitPrice).toFixed(4));
@@ -215,6 +214,10 @@ export function PosBillingPage() {
     const handleCheckout = async () => {
         if (!cart.length)
             return;
+        if (paymentMethod === 'SPLIT' && Number(cashPaid || 0) + Number(onlinePaid || 0) > totals.grandTotal + 0.001) {
+            dispatch(addToast({ type: 'error', message: `Paid amount cannot exceed bill total (${formatINR(totals.grandTotal)})` }));
+            return;
+        }
         if ((paymentMethod === 'CREDIT' || (paymentMethod === 'SPLIT' && Number(cashPaid) + Number(onlinePaid) < totals.grandTotal - 0.01)) && !selectedCustomerId) {
             dispatch(addToast({ type: 'error', message: 'Select a registered customer for Credit / Udhar billing' }));
             return;
@@ -401,7 +404,7 @@ export function PosBillingPage() {
             const isLooseUnit = ['Litre', 'Kilogram'].includes(line.product.unit);
             const subUnit = line.product.unit === 'Litre' ? 'ml' : 'g';
             const baseUnitShort = line.product.unit === 'Litre' ? 'L' : 'kg';
-            const lineTotal = price * line.quantity * (1 + (line.product.taxRate || 0) / 100);
+            const lineTotal = getEffectiveUnitPrice(line.product) * line.quantity;
             return (<div key={line.product._id} className="space-y-2 py-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -529,7 +532,7 @@ export function PosBillingPage() {
       </div>
 
       {/* Mobile Sticky Bottom Checkout Bar */}
-      {mobileTab === 'products' && cart.length > 0 && (<div className="fixed inset-x-3 bottom-[72px] z-30 flex items-center justify-between rounded-xl border border-[#166534] bg-[#14532D] px-4 py-3 text-white shadow-xl lg:hidden">
+      {mobileTab === 'products' && cart.length > 0 && (<div className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 flex items-center justify-between rounded-xl border border-[#166534] bg-[#14532D] px-4 py-3 text-white shadow-xl lg:hidden">
           <div>
             <p className="text-[11px] font-medium text-emerald-200">{cart.length} item(s) in bill</p>
             <p className="text-base font-bold">{formatINR(totals.grandTotal)}</p>
@@ -572,7 +575,7 @@ export function PosBillingPage() {
               <p className="label-text">
                 2. Ya Quantity ({looseTarget.unit === 'Kilogram' ? 'gm / kg' : looseTarget.unit === 'Litre' ? 'ml / Litre' : looseTarget.unit}) Chunein
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {[
                     {
                         q: 0.25,
@@ -672,7 +675,7 @@ export function PosBillingPage() {
               <p className="mt-3 text-center text-[10px]">Thank you for choosing Suddhanta Dairy!</p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button type="button" onClick={() => window.print()} className="btn-secondary text-xs">
                 <Printer className="h-4 w-4"/> Print Receipt
               </button>

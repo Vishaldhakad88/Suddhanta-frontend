@@ -68,11 +68,13 @@ const PLANT_NAV = [
     { to: '/plant/transfers', label: 'Dispatch to Shops', icon: <Truck className="h-4 w-4"/> },
     { to: '/plant/gala', label: 'Plant Gala Ledger', icon: <Wallet className="h-4 w-4"/> },
     { to: '/plant/expenses', label: 'Plant Expenses', icon: <Receipt className="h-4 w-4"/> },
-    { to: '/plant/staff', label: 'Plant Staff', icon: <Users className="h-4 w-4"/> },
+    { to: '/plant/staff', label: 'Plant Staff', icon: <Users className="h-4 w-4"/>, roles: ['PLANT_ADMIN'] },
 ];
 const SHOP_NAV = [
     { to: '/shop', label: 'Shop Dashboard', icon: <LayoutDashboard className="h-4 w-4"/>, end: true },
     { to: '/pos', label: 'POS Counter Billing', icon: <ShoppingBag className="h-4 w-4"/> },
+    { to: '/shop/milk', label: 'Milk Procurement', icon: <Droplets className="h-4 w-4"/> },
+    { to: '/shop/production', label: 'Shop Production', icon: <Factory className="h-4 w-4"/> },
     { to: '/shop/orders', label: 'Online Orders & UPI', icon: <ClipboardList className="h-4 w-4"/> },
     { to: '/shop/sales', label: 'Counter Sales', icon: <Receipt className="h-4 w-4"/> },
     { to: '/shop/transfers', label: 'Stock Receiving', icon: <Truck className="h-4 w-4"/> },
@@ -83,7 +85,7 @@ const SHOP_NAV = [
     { to: '/shop/expenses', label: 'Shop Expenses', icon: <Wallet className="h-4 w-4"/> },
     { to: '/shop/purchases', label: 'Shop Purchases', icon: <ShoppingCart className="h-4 w-4"/> },
     { to: '/shop/reports', label: 'Sales Reports', icon: <BarChart3 className="h-4 w-4"/> },
-    { to: '/shop/staff', label: 'Shop Staff & Delivery', icon: <Users className="h-4 w-4"/> },
+    { to: '/shop/staff', label: 'Shop Staff & Delivery', icon: <Users className="h-4 w-4"/>, roles: ['SHOP_ADMIN'] },
 ];
 const DELIVERY_NAV = [
     { to: '/delivery', label: 'My Deliveries', icon: <Truck className="h-4 w-4"/>, end: true },
@@ -267,6 +269,16 @@ export function App() {
         <Route path="/shop" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>
               <DashboardLayout title="Shop Dashboard" navItems={SHOP_NAV}>
                 <ShopDashboardPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/shop/milk" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>
+              <DashboardLayout title="Shop Farmer Milk Procurement" subtitle="Fat-based farmer milk collection & hisaab ledger" navItems={SHOP_NAV}>
+                <MilkProcurementPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/shop/production" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>
+              <DashboardLayout title="Shop Product Production" subtitle="Convert farmer milk into Dahi, Paneer, Ghee & Sweets" navItems={SHOP_NAV}>
+                <ProductionPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
         <Route path="/shop/orders" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>

@@ -74,7 +74,7 @@ export function AdminOrdersPage() {
             Online orders always land here first—manually assign a Shop to fulfill each order.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => { setFilterMode('unassigned'); setPage(1); }} className={filterMode === 'unassigned' ? 'btn-primary' : 'btn-secondary'}>
             Unassigned Queue
           </button>

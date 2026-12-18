@@ -15,6 +15,7 @@ export function CounterSalesPage() {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [cancelTarget, setCancelTarget] = useState(null);
+    const [cancelling, setCancelling] = useState(false);
     const loadSales = useCallback(async () => {
         setLoading(true);
         try {
@@ -33,8 +34,9 @@ export function CounterSalesPage() {
         loadSales();
     }, [loadSales]);
     const handleCancelSale = async () => {
-        if (!cancelTarget)
+        if (!cancelTarget || cancelling)
             return;
+        setCancelling(true);
         try {
             await api.post(`/pos/sales/${cancelTarget._id}/cancel`, {
                 reason: 'Cancelled by staff from Counter Sales register',
@@ -46,6 +48,9 @@ export function CounterSalesPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setCancelling(false);
         }
     };
     const openInvoicePdf = async (saleId, invoiceNumber) => {
@@ -113,6 +118,6 @@ export function CounterSalesPage() {
             },
         ]}/>
 
-      <ConfirmDialog open={Boolean(cancelTarget)} onClose={() => setCancelTarget(null)} onConfirm={handleCancelSale} title="Cancel Sale & Reverse Accounting" message={`Are you sure you want to cancel ${cancelTarget?.invoiceNumber}? Stock will be restored and Cash/Online Gala or Customer Ledger entries will be reversed.`} confirmLabel="Confirm Cancellation" danger/>
+      <ConfirmDialog open={Boolean(cancelTarget)} onClose={() => setCancelTarget(null)} onConfirm={handleCancelSale} loading={cancelling} title="Cancel Sale & Reverse Accounting" message={`Are you sure you want to cancel ${cancelTarget?.invoiceNumber}? Stock will be restored and Cash/Online Gala or Customer Ledger entries will be reversed.`} confirmLabel="Confirm Cancellation" danger/>
     </div>);
 }

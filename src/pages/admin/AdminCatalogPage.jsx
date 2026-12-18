@@ -256,10 +256,11 @@ export function AdminCatalogPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="label-text">Category</label>
               <select required value={prodForm.categoryId} onChange={(e) => setProdForm({ ...prodForm, categoryId: e.target.value })} className="input-field">
+                <option value="">Select Category...</option>
                 {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
               </select>
             </div>
@@ -284,15 +285,15 @@ export function AdminCatalogPage() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label className="label-text">Purchase (₹)</label>
-              <input type="number" step="0.5" required value={prodForm.purchasePrice} onChange={(e) => setProdForm({ ...prodForm, purchasePrice: e.target.value })} className="input-field"/>
+              <input type="number" step="0.01" min="0" required value={prodForm.purchasePrice} onChange={(e) => setProdForm({ ...prodForm, purchasePrice: e.target.value })} className="input-field"/>
             </div>
             <div>
               <label className="label-text">Selling (₹)</label>
-              <input type="number" step="0.5" required value={prodForm.defaultSellingPrice} onChange={(e) => setProdForm({ ...prodForm, defaultSellingPrice: e.target.value })} className="input-field"/>
+              <input type="number" step="0.01" min="0" required value={prodForm.defaultSellingPrice} onChange={(e) => setProdForm({ ...prodForm, defaultSellingPrice: e.target.value })} className="input-field"/>
             </div>
             <div>
               <label className="label-text">Tax %</label>
-              <input type="number" step="0.5" value={prodForm.taxRate} onChange={(e) => setProdForm({ ...prodForm, taxRate: e.target.value })} className="input-field"/>
+              <input type="number" step="0.01" min="0" max="50" value={prodForm.taxRate} onChange={(e) => setProdForm({ ...prodForm, taxRate: e.target.value })} className="input-field"/>
             </div>
             <div>
               <label className="label-text">Shelf Life (Days)</label>

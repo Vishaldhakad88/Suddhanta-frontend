@@ -194,8 +194,14 @@ export function CustomerAccountPage() {
                   <p className="text-xs text-[#64748B]">{a.line1}, {a.city}, {a.state} - {a.pincode}</p>
                 </div>
                 <button onClick={async () => {
-                    await api.delete(`/customers/me/addresses/${a._id}`);
-                    loadAccount();
+                    try {
+                        await api.delete(`/customers/me/addresses/${a._id}`);
+                        dispatch(addToast({ type: 'success', message: 'Address removed' }));
+                        loadAccount();
+                    }
+                    catch (err) {
+                        dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+                    }
                 }} className="text-red-500 hover:text-red-700">
                   <Trash2 className="h-4 w-4"/>
                 </button>
@@ -243,8 +249,9 @@ export function CustomerAccountPage() {
                 <p className="text-[#64748B]">{trackOrderDetail.order.assignedShopId.address}</p>
               </div>)}
 
-            {/* If UPI pending/rejected, allow submitting UTR */}
+            {/* If UPI pending/rejected and order is active, allow submitting UTR */}
             {trackOrderDetail.order.paymentMethod === 'UPI' &&
+                !['CANCELLED', 'DELIVERED', 'COMPLETED'].includes(trackOrderDetail.order.orderStatus) &&
                 ['PENDING', 'REJECTED'].includes(trackOrderDetail.order.paymentStatus) &&
                 trackOrderDetail.upiDetails && (<div className="rounded-lg border border-[#E5E7EB] p-3 space-y-3">
                   <p className="text-xs font-bold text-[#14532D]">Complete UPI Payment</p>

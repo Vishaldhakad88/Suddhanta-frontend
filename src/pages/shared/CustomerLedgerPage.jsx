@@ -52,7 +52,7 @@ export function CustomerLedgerPage() {
                 const list = res.data.data || [];
                 setShops(list);
                 setSelectedShopId((prev) => prev || (list[0]?._id || ''));
-            });
+            }).catch(() => {});
         }
     }, [user?.role]);
     const activeShopName = user?.shop?.name || shops.find((s) => s._id === selectedShopId)?.name || '';
@@ -85,14 +85,16 @@ export function CustomerLedgerPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
+    const [paying, setPaying] = useState(false);
     const handleCollectPayment = async (e) => {
         e.preventDefault();
-        if (!activeCustomer)
+        if (!activeCustomer || paying)
             return;
+        setPaying(true);
         try {
             await api.post(`/customers/${activeCustomer._id}/pay`, {
                 shopId: user?.role === 'SUPER_ADMIN' ? selectedShopId : undefined,
-                idempotencyKey: `cust-pay-${Date.now()}`,
+                idempotencyKey: `cust-pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 amount: Number(payForm.amount),
                 paymentMethod: payForm.paymentMethod,
                 note: payForm.note || `Payment collected (${payForm.paymentMethod})`,
@@ -105,6 +107,9 @@ export function CustomerLedgerPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setPaying(false);
         }
     };
     const sendWhatsAppDirect = async (customer) => {
@@ -159,9 +164,9 @@ export function CustomerLedgerPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or mobile..." className="input-field w-64 pl-9"/>
+            <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search name or mobile..." className="input-field w-64 pl-9"/>
           </div>
-          {user?.role === 'SUPER_ADMIN' && (<select value={selectedShopId} onChange={(e) => setSelectedShopId(e.target.value)} className="input-field w-auto">
+          {user?.role === 'SUPER_ADMIN' && (<select value={selectedShopId} onChange={(e) => { setSelectedShopId(e.target.value); setPage(1); }} className="input-field w-auto">
               {shops.map((s) => (<option key={s._id} value={s._id}>{s.name}</option>))}
             </select>)}
         </div>
@@ -213,7 +218,7 @@ export function CustomerLedgerPage() {
             setLedgerData(null);
         }} title={`Monthly Udhar Ledger — ${activeCustomer?.name || ''}`} maxWidth="max-w-3xl">
         {activeCustomer && ledgerData && (<div className="space-y-4">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3">
                 <p className="text-xs text-[#64748B]">Total Purchase</p>
                 <p className="text-lg font-bold">{formatINR(ledgerData.summary.totalPurchase)}</p>
@@ -279,7 +284,7 @@ export function CustomerLedgerPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPayOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Confirm Payment</button>
+            <button type="submit" disabled={paying} className="btn-primary">{paying ? 'Collecting...' : 'Confirm Payment'}</button>
           </div>
         </form>
       </Modal>

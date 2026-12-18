@@ -51,7 +51,7 @@ export function InventoryPage() {
             setAlerts(alertRes.data.data || { expiringSoon: [], lowStock: [] });
             setProducts(prodRes.data.data || []);
             if (user?.role === 'SUPER_ADMIN') {
-                const [pRes, sRes] = await Promise.all([api.get('/admin/plants'), api.get('/admin/shops')]);
+                const [pRes, sRes] = await Promise.all([api.get('/admin/plants?activeOnly=true'), api.get('/admin/shops?activeOnly=true')]);
                 setPlants(pRes.data.data || []);
                 setShops(sRes.data.data || []);
             }
@@ -90,7 +90,7 @@ export function InventoryPage() {
     });
     return (<div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => setTab('stock')} className={tab === 'stock' ? 'btn-primary' : 'btn-secondary'}>
             Batch-wise Stock ({filteredInventory.length})
           </button>

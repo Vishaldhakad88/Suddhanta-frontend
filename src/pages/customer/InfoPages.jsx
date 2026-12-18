@@ -31,6 +31,7 @@ export function OurPlantsPage() {
         api
             .get('/catalog/plants')
             .then((res) => setPlants(res.data.data || []))
+            .catch(() => setPlants([]))
             .finally(() => setLoading(false));
     }, []);
     return (<div className="mx-auto max-w-5xl space-y-6 px-4 py-12 sm:px-6">
@@ -61,7 +62,7 @@ export function OurPlantsPage() {
                 <span>{p.phone}</span>
               </p>
               <div className="rounded-lg bg-[#FFFDF5] px-3 py-2 text-xs font-medium text-[#14532D]">
-                Processing Capacity: {p.capacityLitresPerDay.toLocaleString('en-IN')} Litres / Day
+                Processing Capacity: {(p.capacityLitresPerDay || 0).toLocaleString('en-IN')} Litres / Day
               </div>
             </div>))}
         </div>)}
@@ -74,6 +75,7 @@ export function OurShopsPage() {
         api
             .get('/catalog/shops')
             .then((res) => setShops(res.data.data || []))
+            .catch(() => setShops([]))
             .finally(() => setLoading(false));
     }, []);
     return (<div className="mx-auto max-w-5xl space-y-6 px-4 py-12 sm:px-6">

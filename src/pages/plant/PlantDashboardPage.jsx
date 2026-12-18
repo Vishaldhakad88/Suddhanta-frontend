@@ -11,17 +11,33 @@ export function PlantDashboardPage() {
     const dispatch = useAppDispatch();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
-    useEffect(() => {
-        const query = user?.role === 'SUPER_ADMIN' ? '' : '';
+    const [error, setError] = useState('');
+    const loadPlantDash = () => {
+        setLoading(true);
+        setError('');
         api
-            .get(`/plant/dashboard${query}`)
+            .get('/plant/dashboard')
             .then((res) => setData(res.data.data))
-            .catch((err) => dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) })))
+            .catch((err) => {
+            const msg = getApiErrorMessage(err);
+            setError(msg);
+            dispatch(addToast({ type: 'error', message: msg }));
+        })
             .finally(() => setLoading(false));
-    }, [dispatch, user?.role]);
-    if (loading || !data) {
+    };
+    useEffect(() => {
+        loadPlantDash();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    if (loading) {
         return (<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (<div key={i} className="h-24 animate-pulse rounded-xl bg-slate-100"/>))}
+      </div>);
+    }
+    if (!data) {
+        return (<div className="card space-y-3 p-8 text-center">
+        <p className="text-sm font-semibold text-red-600">{error || 'Unable to load Plant dashboard'}</p>
+        <button type="button" onClick={loadPlantDash} className="btn-primary mx-auto text-xs">Retry</button>
       </div>);
     }
     return (<div className="space-y-6">
@@ -45,8 +61,9 @@ export function PlantDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard to="/plant/milk" title="Available Milk (Tank)" value={`${data.rawMilkStock} L`} subtitle={`Farmer Due: ${formatINR(data.farmerPendingDues ?? 0)}`} icon={<Droplets className="h-5 w-5"/>} accent="amber"/>
+        <StatCard to="/plant/milk" title="Average Milk Fat" value={`${data.avgMilkFat ?? 0}%`} subtitle={`Today Avg Fat: ${data.todayAvgFat ?? 0}%`} icon={<Droplets className="h-5 w-5"/>}/>
         <StatCard to="/plant/milk" title="Total Milk Collection" value={`${data.totalMilkCollection} L`} subtitle={`Today: ${data.todayMilkCollection} L`} icon={<Droplets className="h-5 w-5"/>}/>
-        <StatCard to="/plant/milk" title="Raw Milk Stock" value={`${data.rawMilkStock} L`} subtitle="Available for processing" icon={<Droplets className="h-5 w-5"/>} accent="amber"/>
         <StatCard to="/plant/production" title="Production Output" value={`${data.totalProductionQuantity} units`} subtitle={`Today: ${data.todayProductionQuantity} units`} icon={<Factory className="h-5 w-5"/>}/>
         <StatCard to="/plant/inventory" title="Finished Product Stock" value={data.finishedProductStock} subtitle={`Value: ${formatINR(data.finishedStockValue)}`} icon={<Package className="h-5 w-5"/>}/>
         <StatCard to="/plant/purchases" title="Today's Purchase" value={formatINR(data.todayPurchase)} icon={<ShoppingCart className="h-5 w-5"/>}/>

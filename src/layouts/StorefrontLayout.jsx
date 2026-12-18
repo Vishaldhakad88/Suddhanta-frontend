@@ -249,7 +249,7 @@ export function StorefrontLayout({ children }) {
       <main className="flex-1 pb-28 lg:pb-0">{children}</main>
 
       {/* Mobile Floating "View Cart" Bar */}
-      {totalCartQty > 0 && !isCartOrCheckout && (<div className="fixed bottom-[68px] left-3 right-3 z-40 lg:hidden">
+      {totalCartQty > 0 && !isCartOrCheckout && (<div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-3 right-3 z-40 lg:hidden">
           <Link to="/cart" className="flex items-center justify-between rounded-2xl bg-[#134E2A] px-4 py-3 text-white shadow-xl shadow-emerald-950/30 active:scale-[0.99]">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5B82E] text-[#0F3D21]">

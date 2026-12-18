@@ -42,8 +42,6 @@ export const fetchCurrentUser = createAsyncThunk('auth/me', async (_, { rejectWi
         return res.data.data;
     }
     catch (err) {
-        localStorage.removeItem('sd_access_token');
-        localStorage.removeItem('sd_refresh_token');
         return rejectWithValue(getApiErrorMessage(err));
     }
 });
@@ -60,6 +58,32 @@ export const logoutUser = createAsyncThunk('auth/logout', async () => {
         localStorage.removeItem('sd_refresh_token');
     }
 });
+export const switchToLocation = createAsyncThunk('auth/switchLocation', async ({ locationType, targetId }, { rejectWithValue }) => {
+    try {
+        const res = await api.post('/auth/switch-location', { locationType, targetId });
+        const { accessToken, refreshToken, user } = res.data.data;
+        localStorage.setItem('sd_access_token', accessToken);
+        if (refreshToken)
+            localStorage.setItem('sd_refresh_token', refreshToken);
+        return { accessToken, user, message: res.data.message };
+    }
+    catch (err) {
+        return rejectWithValue(getApiErrorMessage(err));
+    }
+});
+export const exitLocationView = createAsyncThunk('auth/exitLocation', async (_, { rejectWithValue }) => {
+    try {
+        const res = await api.post('/auth/exit-location');
+        const { accessToken, refreshToken, user } = res.data.data;
+        localStorage.setItem('sd_access_token', accessToken);
+        if (refreshToken)
+            localStorage.setItem('sd_refresh_token', refreshToken);
+        return { accessToken, user, message: res.data.message };
+    }
+    catch (err) {
+        return rejectWithValue(getApiErrorMessage(err));
+    }
+});
 const authSlice = createSlice({
     name: 'auth',
     initialState,
@@ -73,6 +97,9 @@ const authSlice = createSlice({
             state.initialized = true;
             localStorage.removeItem('sd_access_token');
             localStorage.removeItem('sd_refresh_token');
+        },
+        setAccessToken: (state, action) => {
+            state.accessToken = action.payload;
         },
     },
     extraReducers: (builder) => {
@@ -118,8 +145,18 @@ const authSlice = createSlice({
             state.user = null;
             state.accessToken = null;
             state.initialized = true;
+        })
+            .addCase(switchToLocation.fulfilled, (state, action) => {
+            state.user = action.payload.user;
+            state.accessToken = action.payload.accessToken;
+            state.initialized = true;
+        })
+            .addCase(exitLocationView.fulfilled, (state, action) => {
+            state.user = action.payload.user;
+            state.accessToken = action.payload.accessToken;
+            state.initialized = true;
         });
     },
 });
-export const { clearAuthError, clearAuthSession } = authSlice.actions;
+export const { clearAuthError, clearAuthSession, setAccessToken } = authSlice.actions;
 export default authSlice.reducer;

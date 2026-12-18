@@ -173,15 +173,24 @@ export function AdminReportsPage() {
                     header: 'Milk Used / Output',
                     render: (r) => (<div className="text-xs">
                     <p className="font-semibold text-[#14532D]">{r.milkUsedLitres} L milk</p>
-                    <p className="text-[#64748B]">Made: {r.producedQty} {r.unit}</p>
+                    <p className="text-[#64748B]">
+                      Made: {r.producedQty} {r.unit}
+                      {r.yieldMilkPerUnit ? ` (${r.yieldMilkPerUnit} L/${r.unit})` : ''}
+                    </p>
                   </div>),
                 },
                 {
                     key: 'cost',
-                    header: 'Unit Cost',
+                    header: 'Cost vs Sell / Unit',
                     render: (r) => (<div className="text-xs">
-                    <p className="font-semibold">{formatINR(r.unitCost)}</p>
-                    <p className="text-[10px] text-[#64748B]">{r.costSource === 'PRODUCTION' ? 'Batch Cost' : 'Catalog Cost'}</p>
+                    <p className="font-semibold text-amber-800">Cost: {formatINR(r.unitCost)} / {r.unit}</p>
+                    <p className="text-[11px] text-[#475569]">
+                      Sell: {formatINR(r.sellingPrice || 0)} •{' '}
+                      <strong className={(r.expectedProfitPerUnit || 0) >= 0 ? 'text-[#166534]' : 'text-red-600'}>
+                        {(r.expectedProfitPerUnit || 0) >= 0 ? '+' : ''}{formatINR(r.expectedProfitPerUnit || 0)}
+                      </strong>
+                    </p>
+                    <p className="text-[10px] text-[#64748B]">{r.costSource === 'PRODUCTION' ? 'Batch Making Cost' : 'Catalog Cost'}</p>
                   </div>),
                 },
                 {

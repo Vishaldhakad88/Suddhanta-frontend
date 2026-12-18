@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   Bell,
   BellRing,
   Download,
@@ -15,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useSocket } from '../hooks/useSocket';
 import { api } from '../services/api';
-import { logoutUser } from '../store/authSlice';
+import { exitLocationView, logoutUser } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import { addToast } from '../store/uiSlice';
 import { formatDateTime } from '../utils/format';
@@ -123,10 +124,29 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
     navigate('/login');
   };
 
-  const markAllRead = async () => {
-    await api.patch('/notifications/read-all');
-    loadNotifications();
+  const handleExitLocation = async () => {
+    try {
+      await dispatch(exitLocationView()).unwrap();
+      dispatch(addToast({ type: 'success', message: 'Returned to Super Admin panel' }));
+      navigate('/admin/locations');
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: String(err || 'Failed to return to Super Admin') }));
+    }
   };
+
+  const markAllRead = async () => {
+    try {
+      await api.patch('/notifications/read-all');
+      loadNotifications();
+    } catch {
+      // ignore notification error
+    }
+  };
+
+  const visibleNavItems = useMemo(
+    () => navItems.filter((item) => !item.roles || item.roles.includes(user?.role)),
+    [navItems, user?.role]
+  );
 
   const locationLabel = user?.shop?.name
     ? `Shop: ${user.shop.name}`
@@ -134,14 +154,14 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
     ? `Plant: ${user.plant.name}`
     : 'Central Organization';
 
-  const quickShortcuts = useMemo(() => navItems.slice(0, 4), [navItems]);
+  const quickShortcuts = useMemo(() => visibleNavItems.slice(0, 4), [visibleNavItems]);
   const filteredNavItems = useMemo(() => {
     const q = moduleQuery.trim().toLowerCase();
     if (!q) return [];
-    return navItems.filter((item) => item.label.toLowerCase().includes(q));
-  }, [moduleQuery, navItems]);
+    return visibleNavItems.filter((item) => item.label.toLowerCase().includes(q));
+  }, [moduleQuery, visibleNavItems]);
 
-  const homePath = navItems[0]?.to || '/';
+  const homePath = visibleNavItems[0]?.to || '/';
 
   return (
     <div className="flex min-h-screen bg-[#F3F5F8]">
@@ -183,7 +203,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
         </div>
 
         <nav className="sidebar-scroll min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -203,7 +223,17 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           ))}
         </nav>
 
-        <div className="shrink-0 border-t border-white/10 p-3">
+        <div className="shrink-0 space-y-1 border-t border-white/10 p-3">
+          {user?.isImpersonating && (
+            <button
+              type="button"
+              onClick={handleExitLocation}
+              className="flex w-full items-center gap-2.5 rounded-xl bg-[#F5B82E] px-3 py-2 text-xs font-bold text-[#0F3D21] shadow-sm hover:bg-amber-300"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Super Admin</span>
+            </button>
+          )}
           <button
             onClick={handleLogout}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-emerald-100 hover:bg-white/10 hover:text-white"
@@ -224,6 +254,16 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           </div>
 
           <div className="flex items-center gap-3">
+            {user?.isImpersonating && (
+              <button
+                type="button"
+                onClick={handleExitLocation}
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back to Super Admin</span>
+              </button>
+            )}
             {canInstall && (
               <button
                 type="button"
@@ -327,6 +367,16 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {user?.isImpersonating && (
+                <button
+                  type="button"
+                  onClick={handleExitLocation}
+                  className="flex h-9 items-center gap-1 rounded-full bg-[#F5B82E] px-2.5 text-[11px] font-extrabold text-[#0F3D21] shadow-sm"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Admin</span>
+                </button>
+              )}
               {canInstall && (
                 <button
                   type="button"

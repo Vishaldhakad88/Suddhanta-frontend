@@ -35,6 +35,10 @@ export function ShopCatalogPage() {
         loadProducts();
     }, [loadProducts]);
     const saveOverride = async (productId) => {
+        if (prices[productId] === '' || prices[productId] === undefined || Number.isNaN(Number(prices[productId]))) {
+            dispatch(addToast({ type: 'error', message: 'Please enter a valid selling price' }));
+            return;
+        }
         try {
             await api.put(`/catalog/products/${productId}/shop-price`, {
                 sellingPrice: Number(prices[productId]),
@@ -71,7 +75,7 @@ export function ShopCatalogPage() {
                 key: 'ovr',
                 header: 'Shop Selling Price (₹)',
                 render: (p) => canEditPrice ? (<div className="flex items-center gap-2">
-                <input type="number" step="0.5" min="0" value={prices[p._id] || ''} onChange={(e) => setPrices({ ...prices, [p._id]: e.target.value })} className="input-field w-28"/>
+                <input type="number" step="0.01" min="0" value={prices[p._id] ?? ''} onChange={(e) => setPrices({ ...prices, [p._id]: e.target.value })} className="input-field w-28"/>
                 <button onClick={() => saveOverride(p._id)} className="btn-primary px-2.5 py-1.5 text-xs">
                   <Save className="h-3.5 w-3.5"/> Save
                 </button>

@@ -1,271 +1,1249 @@
-import { Droplets, Plus, UserPlus } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Droplets, IndianRupee, MessageCircle, Pencil, Plus, Search, Settings2, UserPlus, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
-import { formatDateTime, formatINR } from '../../utils/format';
+import { formatDate, formatDateTime, formatINR } from '../../utils/format';
+
+function buildFarmerWhatsAppUrl({ farmer, summary, collections, locationName }) {
+  const recent = (collections || []).slice(0, 10);
+  const lines = recent.length
+    ? recent.map(
+        (c) =>
+          `• ${formatDate(c.collectionDate)} (${c.shift}): ${c.quantityLitres}L @ ${c.fatPercent}% Fat = ₹${Number(c.totalAmount || 0).toFixed(2)}`
+      )
+    : ['• Koi entry nahi hai.'];
+  const msg = [
+    `*SUDDHANTA DAIRY - KISAN DOODH HISAAB*`,
+    ...(locationName ? [`Center: ${locationName}`] : []),
+    `Kisan: ${farmer.farmerCode ? `[${farmer.farmerCode}] ` : ''}${farmer.name} (${farmer.phone})`,
+    `--------------------------`,
+    `Total Doodh: ${summary.totalLitres} L (Avg Fat: ${summary.avgFat}%)`,
+    `Kul Kamai: ₹${Number(summary.totalEarned || 0).toFixed(2)}`,
+    `Total Paid: ₹${Number(summary.totalPaid || 0).toFixed(2)}`,
+    `*Baaki Hisaab (Due): ₹${Number(summary.pendingBalance || 0).toFixed(2)}*`,
+    `--------------------------`,
+    `*Recent Entries:*`,
+    ...lines,
+    `--------------------------`,
+    `Dhanyawad! - Suddhanta Dairy`,
+  ].join('\n');
+  const cleanPhone = (farmer.phone || '').replace(/\D/g, '');
+  if (cleanPhone.length === 10) return `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`;
+  if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
 export function MilkProcurementPage() {
-    const { user } = useAppSelector((s) => s.auth);
-    const dispatch = useAppDispatch();
-    const [collections, setCollections] = useState([]);
-    const [page, setPage] = useState(1);
-    const [totalPages, setTotalPages] = useState(1);
-    const [suppliers, setSuppliers] = useState([]);
-    const [plants, setPlants] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [milkOpen, setMilkOpen] = useState(false);
-    const [supOpen, setSupOpen] = useState(false);
-    const [milkForm, setMilkForm] = useState({
-        plantId: user?.plantId || '',
-        supplierId: '',
-        shift: 'MORNING',
-        milkType: 'COW',
-        quantityLitres: '50',
-        fatPercent: '4.5',
-        snfPercent: '8.5',
-        temperature: '4.5',
-        lactometerReading: '28',
-        qualityStatus: 'ACCEPTED',
-        ratePerLitre: '45',
-        paymentMethod: 'CREDIT',
+  const { user } = useAppSelector((s) => s.auth);
+  const dispatch = useAppDispatch();
+
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isShopUser = ['SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
+  const isPlantUser = ['PLANT_ADMIN', 'PLANT_STAFF'].includes(user?.role || '');
+  const canEditFatRates = ['SUPER_ADMIN', 'PLANT_ADMIN', 'SHOP_ADMIN'].includes(user?.role || '');
+
+  const [tab, setTab] = useState('collections');
+  const [collections, setCollections] = useState([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [suppliers, setSuppliers] = useState([]);
+  const [plants, setPlants] = useState([]);
+  const [shops, setShops] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [adminLocType, setAdminLocType] = useState('PLANT');
+  const [adminPlantId, setAdminPlantId] = useState('');
+  const [adminShopId, setAdminShopId] = useState('');
+
+  const [rateInfo, setRateInfo] = useState({
+    locationName: '',
+    milkFatRates: { cowRatePerFat: 7.5, buffaloRatePerFat: 8.5, mixedRatePerFat: 8.0 },
+    looseMilkProductId: '',
+    availableMilkLitres: 0,
+    milkProducts: [],
+  });
+
+  const [rateModalOpen, setRateModalOpen] = useState(false);
+  const [rateForm, setRateForm] = useState({
+    cowRatePerFat: '7.5',
+    buffaloRatePerFat: '8.5',
+    mixedRatePerFat: '8',
+    looseMilkProductId: '',
+  });
+
+  const [milkOpen, setMilkOpen] = useState(false);
+  const [supOpen, setSupOpen] = useState(false);
+  const [editingFarmerId, setEditingFarmerId] = useState(null);
+  const [modalFarmerQuery, setModalFarmerQuery] = useState('');
+  const [tableSearch, setTableSearch] = useState('');
+  const [ledgerData, setLedgerData] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('CASH');
+  const [payNote, setPayNote] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [submittingMilk, setSubmittingMilk] = useState(false);
+
+  const getRatePerFatForType = (milkType, rates = rateInfo.milkFatRates) => {
+    if (milkType === 'BUFFALO') return Number(rates?.buffaloRatePerFat ?? 8.5);
+    if (milkType === 'MIXED') return Number(rates?.mixedRatePerFat ?? 8.0);
+    return Number(rates?.cowRatePerFat ?? 7.5);
+  };
+
+  const [milkForm, setMilkForm] = useState({
+    supplierId: '',
+    milkProductId: '',
+    shift: 'MORNING',
+    milkType: 'BUFFALO',
+    quantityLitres: '4.4',
+    fatPercent: '6.0',
+    snfPercent: '8.5',
+    ratePerFat: '8.5',
+    ratePerLitre: '51',
+    qualityStatus: 'ACCEPTED',
+    paymentMethod: 'CREDIT',
+    paidAmount: '',
+    notes: '',
+  });
+
+  const [supForm, setSupForm] = useState({
+    farmerCode: '',
+    name: '',
+    phone: '',
+    address: '',
+    supplierType: 'FARMER',
+    openingBalance: '0',
+    bankDetails: '',
+    isActive: true,
+  });
+
+  const openAddFarmerModal = () => {
+    setEditingFarmerId(null);
+    setSupForm({
+      farmerCode: '',
+      name: '',
+      phone: '',
+      address: '',
+      supplierType: 'FARMER',
+      openingBalance: '0',
+      bankDetails: '',
+      isActive: true,
     });
-    const [supForm, setSupForm] = useState({
-        name: '',
-        phone: '',
-        address: '',
-        supplierType: 'FARMER',
-        defaultMilkRate: '45',
-        plantId: user?.plantId || '',
+    setSupOpen(true);
+  };
+
+  const openEditFarmerModal = (farmer) => {
+    setEditingFarmerId(farmer._id);
+    setSupForm({
+      farmerCode: farmer.farmerCode || '',
+      name: farmer.name || '',
+      phone: farmer.phone || '',
+      address: farmer.address || '',
+      supplierType: farmer.supplierType || 'FARMER',
+      openingBalance: String(farmer.openingBalance ?? 0),
+      bankDetails: farmer.bankDetails || '',
+      isActive: farmer.isActive !== false,
     });
-    const loadData = useCallback(async () => {
-        setLoading(true);
-        try {
-            const [mRes, sRes] = await Promise.all([
-                api.get(`/plant/milk-collections?page=${page}&limit=20`),
-                api.get('/plant/suppliers'),
-            ]);
-            setCollections(mRes.data.data || []);
-            setTotalPages(mRes.data.meta?.totalPages || 1);
-            setSuppliers(sRes.data.data || []);
-            if (user?.role === 'SUPER_ADMIN') {
-                const pRes = await api.get('/admin/plants');
-                const list = pRes.data.data || [];
-                setPlants(list);
-                if (list.length > 0) {
-                    setMilkForm((prev) => ({ ...prev, plantId: prev.plantId || list[0]._id }));
-                    setSupForm((prev) => ({ ...prev, plantId: prev.plantId || list[0]._id }));
-                }
-            }
+    setSupOpen(true);
+  };
+
+  const buildScopeQuery = useCallback(
+    (locType = adminLocType, pid = adminPlantId, sid = adminShopId) => {
+      const qs = new URLSearchParams();
+      if (isSuperAdmin) {
+        qs.set('locationType', locType);
+        if (locType === 'PLANT' && pid) qs.set('plantId', pid);
+        if (locType === 'SHOP' && sid) qs.set('shopId', sid);
+      }
+      return qs;
+    },
+    [isSuperAdmin, adminLocType, adminPlantId, adminShopId]
+  );
+
+  const loadLocationsOnce = useCallback(async () => {
+    if (!isSuperAdmin) return { pid: '', sid: '' };
+    const [pRes, sRes] = await Promise.all([api.get('/admin/plants?activeOnly=true'), api.get('/admin/shops?activeOnly=true')]);
+    const pList = pRes.data.data || [];
+    const sList = sRes.data.data || [];
+    setPlants(pList);
+    setShops(sList);
+    const pid = adminPlantId || pList[0]?._id || '';
+    const sid = adminShopId || sList[0]?._id || '';
+    if (!adminPlantId && pid) setAdminPlantId(pid);
+    if (!adminShopId && sid) setAdminShopId(sid);
+    return { pid, sid };
+  }, [isSuperAdmin, adminPlantId, adminShopId]);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      let pid = adminPlantId;
+      let sid = adminShopId;
+      if (isSuperAdmin && !plants.length && !shops.length) {
+        const res = await loadLocationsOnce();
+        pid = res.pid;
+        sid = res.sid;
+      }
+
+      const scopeQs = buildScopeQuery(adminLocType, pid, sid);
+      const colQs = new URLSearchParams(scopeQs);
+      colQs.set('page', String(page));
+      colQs.set('limit', '20');
+      if (tableSearch.trim()) {
+        colQs.set('search', tableSearch.trim());
+      }
+
+      const supQs = new URLSearchParams(scopeQs);
+      supQs.set('supplierType', 'FARMER');
+
+      const canQueryRates = !isSuperAdmin || (adminLocType === 'PLANT' ? Boolean(pid) : Boolean(sid));
+
+      const [mRes, sRes, rRes] = await Promise.allSettled([
+        api.get(`/plant/milk-collections?${colQs.toString()}`),
+        api.get(`/plant/suppliers?${supQs.toString()}`),
+        canQueryRates ? api.get(`/plant/milk-rates?${scopeQs.toString()}`) : Promise.resolve(null),
+      ]);
+
+      if (mRes.status === 'fulfilled') {
+        setCollections(mRes.value.data.data || []);
+        setTotalPages(mRes.value.data.meta?.totalPages || 1);
+      } else {
+        dispatch(addToast({ type: 'error', message: getApiErrorMessage(mRes.reason) }));
+      }
+
+      if (sRes.status === 'fulfilled') {
+        setSuppliers(sRes.value.data.data || []);
+      }
+
+      if (rRes.status === 'fulfilled' && rRes.value) {
+        const rd = rRes.value.data.data;
+        setRateInfo(rd);
+        setRateForm({
+          cowRatePerFat: String(rd.milkFatRates?.cowRatePerFat ?? 7.5),
+          buffaloRatePerFat: String(rd.milkFatRates?.buffaloRatePerFat ?? 8.5),
+          mixedRatePerFat: String(rd.milkFatRates?.mixedRatePerFat ?? 8.0),
+          looseMilkProductId: rd.looseMilkProductId || '',
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [dispatch, isSuperAdmin, plants.length, shops.length, loadLocationsOnce, buildScopeQuery, adminLocType, adminPlantId, adminShopId, page, tableSearch]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const activeSuppliers = useMemo(() => suppliers.filter((s) => s.isActive !== false), [suppliers]);
+
+  const modalFilteredFarmers = useMemo(() => {
+    const q = modalFarmerQuery.trim().toLowerCase();
+    if (!q) return activeSuppliers;
+    return activeSuppliers.filter(
+      (s) =>
+        (s.farmerCode || '').toLowerCase().includes(q) ||
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.phone || '').toLowerCase().includes(q) ||
+        (s.address || '').toLowerCase().includes(q)
+    );
+  }, [activeSuppliers, modalFarmerQuery]);
+
+  const tableFilteredSuppliers = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    if (!q) return suppliers;
+    return suppliers.filter(
+      (s) =>
+        (s.farmerCode || '').toLowerCase().includes(q) ||
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.phone || '').toLowerCase().includes(q) ||
+        (s.address || '').toLowerCase().includes(q)
+    );
+  }, [suppliers, tableSearch]);
+
+  const selectedMilkFarmer = useMemo(
+    () => suppliers.find((s) => s._id === milkForm.supplierId) || null,
+    [suppliers, milkForm.supplierId]
+  );
+
+  const openMilkEntryModal = () => {
+    const defaultType = 'BUFFALO';
+    const defaultFat = '6.0';
+    const rpf = getRatePerFatForType(defaultType);
+    const rpl = (Number(defaultFat) * rpf).toFixed(2);
+    setModalFarmerQuery('');
+    setMilkForm({
+      supplierId: '',
+      milkProductId: rateInfo.looseMilkProductId || rateInfo.milkProducts?.[0]?._id || '',
+      shift: 'MORNING',
+      milkType: defaultType,
+      quantityLitres: '',
+      fatPercent: defaultFat,
+      snfPercent: '8.5',
+      ratePerFat: String(rpf),
+      ratePerLitre: rpl,
+      qualityStatus: 'ACCEPTED',
+      paymentMethod: 'CREDIT',
+      paidAmount: '',
+      notes: '',
+    });
+    setMilkOpen(true);
+  };
+
+  const handleMilkFieldChange = (field, val) => {
+    setMilkForm((prev) => {
+      const next = { ...prev, [field]: val };
+      if (field === 'milkType') {
+        const rpf = getRatePerFatForType(val);
+        next.ratePerFat = String(rpf);
+        next.ratePerLitre = (Number(next.fatPercent || 0) * rpf).toFixed(2);
+      } else if (field === 'fatPercent') {
+        next.ratePerLitre = (Number(val || 0) * Number(next.ratePerFat || 0)).toFixed(2);
+      } else if (field === 'ratePerFat') {
+        next.ratePerLitre = (Number(next.fatPercent || 0) * Number(val || 0)).toFixed(2);
+      }
+      return next;
+    });
+  };
+
+  const handleRecordMilk = async (e) => {
+    e.preventDefault();
+    if (submittingMilk) return;
+    if (!milkForm.supplierId) {
+      dispatch(addToast({ type: 'error', message: 'Please search and select a Farmer first' }));
+      return;
+    }
+    setSubmittingMilk(true);
+    try {
+      const locPayload = isShopUser
+        ? { locationType: 'SHOP', shopId: user?.shopId }
+        : isPlantUser
+        ? { locationType: 'PLANT', plantId: user?.plantId }
+        : {
+            locationType: adminLocType,
+            plantId: adminLocType === 'PLANT' ? adminPlantId : null,
+            shopId: adminLocType === 'SHOP' ? adminShopId : null,
+          };
+
+      await api.post('/plant/milk-collections', {
+        ...locPayload,
+        supplierId: milkForm.supplierId,
+        milkProductId: milkForm.milkProductId || undefined,
+        shift: milkForm.shift,
+        milkType: milkForm.milkType,
+        quantityLitres: Number(milkForm.quantityLitres),
+        fatPercent: Number(milkForm.fatPercent),
+        snfPercent: Number(milkForm.snfPercent || 8.5),
+        ratePerFat: Number(milkForm.ratePerFat || 0),
+        ratePerLitre: Number(milkForm.ratePerLitre || 0),
+        qualityStatus: milkForm.qualityStatus,
+        paymentMethod: milkForm.paymentMethod,
+        ...(milkForm.paymentMethod !== 'CREDIT' && milkForm.paidAmount !== '' ? { paidAmount: Number(milkForm.paidAmount) } : {}),
+        notes: milkForm.notes,
+      });
+      dispatch(addToast({ type: 'success', message: 'Milk collection saved & tank stock updated' }));
+      setMilkOpen(false);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setSubmittingMilk(false);
+    }
+  };
+
+  const handleSaveFatRates = async (e) => {
+    e.preventDefault();
+    try {
+      const locPayload = isShopUser
+        ? { locationType: 'SHOP', shopId: user?.shopId }
+        : isPlantUser
+        ? { locationType: 'PLANT', plantId: user?.plantId }
+        : {
+            locationType: adminLocType,
+            plantId: adminLocType === 'PLANT' ? adminPlantId : null,
+            shopId: adminLocType === 'SHOP' ? adminShopId : null,
+          };
+
+      await api.patch('/plant/milk-rates', {
+        ...locPayload,
+        cowRatePerFat: Number(rateForm.cowRatePerFat),
+        buffaloRatePerFat: Number(rateForm.buffaloRatePerFat),
+        mixedRatePerFat: Number(rateForm.mixedRatePerFat),
+        looseMilkProductId: rateForm.looseMilkProductId || null,
+      });
+      dispatch(addToast({ type: 'success', message: 'Milk Fat rates updated successfully' }));
+      setRateModalOpen(false);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setSubmittingMilk(false);
+    }
+  };
+
+  const handleSaveSupplier = async (e) => {
+    e.preventDefault();
+    try {
+      const locPayload = isShopUser
+        ? { locationType: 'SHOP', shopId: user?.shopId }
+        : isPlantUser
+        ? { locationType: 'PLANT', plantId: user?.plantId }
+        : {
+            locationType: adminLocType,
+            plantId: adminLocType === 'PLANT' ? adminPlantId : null,
+            shopId: adminLocType === 'SHOP' ? adminShopId : null,
+          };
+
+      if (editingFarmerId) {
+        await api.patch(`/plant/suppliers/${editingFarmerId}`, {
+          farmerCode: supForm.farmerCode || undefined,
+          name: supForm.name,
+          phone: supForm.phone,
+          address: supForm.address,
+          openingBalance: Number(supForm.openingBalance || 0),
+          bankDetails: supForm.bankDetails,
+          isActive: supForm.isActive,
+        });
+        dispatch(addToast({ type: 'success', message: 'Farmer details updated successfully' }));
+        if (ledgerData?.supplier?._id === editingFarmerId) {
+          openFarmerLedger(editingFarmerId);
         }
-        catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
-        }
-        finally {
-            setLoading(false);
-        }
-    }, [dispatch, user?.role, page]);
-    useEffect(() => {
-        loadData();
-    }, [loadData]);
-    const handleRecordMilk = async (e) => {
-        e.preventDefault();
-        try {
-            await api.post('/plant/milk-collections', {
-                ...milkForm,
-                plantId: milkForm.plantId || user?.plantId,
-                quantityLitres: Number(milkForm.quantityLitres),
-                fatPercent: Number(milkForm.fatPercent),
-                snfPercent: Number(milkForm.snfPercent),
-                temperature: Number(milkForm.temperature),
-                lactometerReading: Number(milkForm.lactometerReading),
-                ratePerLitre: Number(milkForm.ratePerLitre),
-            });
-            dispatch(addToast({ type: 'success', message: 'Milk collection entry recorded' }));
-            setMilkOpen(false);
-            loadData();
-        }
-        catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
-        }
-    };
-    const handleCreateSupplier = async (e) => {
-        e.preventDefault();
-        try {
-            await api.post('/plant/suppliers', {
-                ...supForm,
-                defaultMilkRate: Number(supForm.defaultMilkRate),
-            });
-            dispatch(addToast({ type: 'success', message: 'Farmer / Supplier added' }));
-            setSupOpen(false);
-            setSupForm({ ...supForm, name: '', phone: '', address: '' });
-            loadData();
-        }
-        catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
-        }
-    };
-    return (<div className="space-y-5">
+      } else {
+        await api.post('/plant/suppliers', {
+          ...supForm,
+          farmerCode: supForm.farmerCode || undefined,
+          ...locPayload,
+          openingBalance: Number(supForm.openingBalance || 0),
+        });
+        dispatch(addToast({ type: 'success', message: 'Farmer added successfully' }));
+      }
+      setSupOpen(false);
+      setEditingFarmerId(null);
+      setSupForm({ farmerCode: '', name: '', phone: '', address: '', supplierType: 'FARMER', openingBalance: '0', bankDetails: '', isActive: true });
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setSubmittingMilk(false);
+    }
+  };
+
+  const openFarmerLedger = async (supplierId) => {
+    try {
+      const res = await api.get(`/plant/farmers/${supplierId}/ledger`);
+      setLedgerData(res.data.data);
+      setPayAmount('');
+      setPayNote('');
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    }
+  };
+
+  const handlePayFarmer = async (e) => {
+    e.preventDefault();
+    if (!ledgerData?.supplier?._id) return;
+    setPaying(true);
+    try {
+      await api.post(`/plant/farmers/${ledgerData.supplier._id}/pay`, {
+        amount: Number(payAmount),
+        paymentMethod: payMethod,
+        notes: payNote,
+        idempotencyKey: `farmer-pay-${ledgerData.supplier._id}-${Date.now()}`,
+      });
+      dispatch(addToast({ type: 'success', message: 'Farmer payment recorded & Gala updated!' }));
+      await openFarmerLedger(ledgerData.supplier._id);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const estimatedTotal =
+    milkForm.qualityStatus === 'REJECTED'
+      ? 0
+      : Number(milkForm.quantityLitres || 0) * Number(milkForm.ratePerLitre || 0);
+
+  return (
+    <div className="space-y-5">
+      {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#1F2937]">Milk Procurement & Quality Testing</h2>
-          <p className="text-xs text-[#64748B]">Log daily farmer milk collections with Fat %, SNF %, and rate calculations.</p>
+          <h2 className="text-lg font-bold text-[#1F2937]">Farmer Milk Procurement &amp; Fat-Based Hisaab</h2>
+          <p className="text-xs text-[#64748B]">
+            Kisanon se aane wale doodh (2L, 3L, 4.4L) ki Fat % ke hisaab se entry, tank stock sync aur payment hisaab.
+          </p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={() => setSupOpen(true)} className="btn-secondary">
-            <UserPlus className="h-4 w-4"/> Add Farmer / Supplier
+
+        <div className="flex flex-wrap gap-2">
+          {canEditFatRates && (
+            <button onClick={() => setRateModalOpen(true)} className="btn-secondary">
+              <Settings2 className="h-4 w-4" /> Set Fat Rates (₹/Fat)
+            </button>
+          )}
+          <button onClick={openAddFarmerModal} className="btn-secondary">
+            <UserPlus className="h-4 w-4" /> Add Farmer
           </button>
-          <button onClick={() => setMilkOpen(true)} className="btn-primary">
-            <Droplets className="h-4 w-4"/> Milk Collection Entry
+          <button onClick={openMilkEntryModal} className="btn-primary">
+            <Droplets className="h-4 w-4" /> Milk Collection Entry
           </button>
         </div>
       </div>
 
-      <DataTable loading={loading} data={collections} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
-            { key: 'date', header: 'Date / Shift', render: (m) => (<div>
-              <p className="text-xs font-medium">{formatDateTime(m.collectionDate)}</p>
-              <span className="text-[11px] text-[#64748B]">{m.shift} • {m.milkType}</span>
-            </div>) },
-            { key: 'sup', header: 'Farmer / Supplier', render: (m) => m.supplierId?.name || '-' },
-            { key: 'qty', header: 'Quantity', render: (m) => <span className="font-bold">{m.quantityLitres} L</span> },
-            { key: 'qc', header: 'Fat / SNF', render: (m) => `${m.fatPercent}% / ${m.snfPercent}%` },
-            { key: 'qual', header: 'Quality', render: (m) => <StatusBadge status={m.qualityStatus}/> },
-            { key: 'amt', header: 'Amount', render: (m) => (<div>
-              <p className="font-bold text-[#166534]">{formatINR(m.totalAmount)}</p>
-              <p className="text-[11px] text-[#64748B]">@{formatINR(m.ratePerLitre)}/L</p>
-            </div>) },
-            { key: 'pay', header: 'Payment', render: (m) => <StatusBadge status={m.paymentStatus}/> },
-        ]}/>
-
-      <Modal open={milkOpen} onClose={() => setMilkOpen(false)} title="Record Milk Collection Entry" maxWidth="max-w-xl">
-        <form onSubmit={handleRecordMilk} className="space-y-4">
-          {user?.role === 'SUPER_ADMIN' && (<div>
-              <label className="label-text">Plant</label>
-              <select required value={milkForm.plantId} onChange={(e) => setMilkForm({ ...milkForm, plantId: e.target.value })} className="input-field">
-                {plants.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+      {/* Super Admin Location Picker */}
+      {isSuperAdmin && (
+        <div className="card flex flex-wrap items-center gap-3 p-3.5">
+          <div>
+            <label className="label-text">Location Type</label>
+            <select
+              value={adminLocType}
+              onChange={(e) => {
+                setAdminLocType(e.target.value);
+                setPage(1);
+              }}
+              className="input-field w-36"
+            >
+              <option value="PLANT">Dairy Plant</option>
+              <option value="SHOP">Retail Shop</option>
+            </select>
+          </div>
+          {adminLocType === 'PLANT' ? (
+            <div>
+              <label className="label-text">Select Plant</label>
+              <select
+                value={adminPlantId}
+                onChange={(e) => {
+                  setAdminPlantId(e.target.value);
+                  setPage(1);
+                }}
+                className="input-field w-64"
+              >
+                {plants.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
               </select>
-            </div>)}
+            </div>
+          ) : (
+            <div>
+              <label className="label-text">Select Shop</label>
+              <select
+                value={adminShopId}
+                onChange={(e) => {
+                  setAdminShopId(e.target.value);
+                  setPage(1);
+                }}
+                className="input-field w-64"
+              >
+                {shops.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Fat Rates & Milk Tank Banner */}
+      <div className="grid gap-3 sm:grid-cols-4">
+        <div className="card border-emerald-200 bg-[#F0FDF4] p-3.5">
+          <p className="text-[11px] font-semibold uppercase text-[#14532D]">Milk Tank Stock</p>
+          <p className="mt-1 text-xl font-extrabold text-[#166534]">{rateInfo.availableMilkLitres ?? 0} L</p>
+          <p className="text-[11px] text-[#475569]">{rateInfo.locationName || 'Current Location'}</p>
+        </div>
+        <div className="card p-3.5">
+          <p className="text-[11px] font-semibold uppercase text-[#64748B]">Cow Rate / Fat</p>
+          <p className="mt-1 text-lg font-bold text-[#1F2937]">{formatINR(rateInfo.milkFatRates?.cowRatePerFat ?? 7.5)} / Fat</p>
+          <p className="text-[11px] text-[#64748B]">e.g. 4.5% Fat = {formatINR(4.5 * (rateInfo.milkFatRates?.cowRatePerFat ?? 7.5))}/L</p>
+        </div>
+        <div className="card p-3.5">
+          <p className="text-[11px] font-semibold uppercase text-[#64748B]">Buffalo Rate / Fat</p>
+          <p className="mt-1 text-lg font-bold text-[#1F2937]">{formatINR(rateInfo.milkFatRates?.buffaloRatePerFat ?? 8.5)} / Fat</p>
+          <p className="text-[11px] text-[#64748B]">e.g. 6.5% Fat = {formatINR(6.5 * (rateInfo.milkFatRates?.buffaloRatePerFat ?? 8.5))}/L</p>
+        </div>
+        <div className="card p-3.5">
+          <p className="text-[11px] font-semibold uppercase text-[#64748B]">Mixed Rate / Fat</p>
+          <p className="mt-1 text-lg font-bold text-[#1F2937]">{formatINR(rateInfo.milkFatRates?.mixedRatePerFat ?? 8.0)} / Fat</p>
+          <p className="text-[11px] text-[#64748B]">Editable per entry if needed</p>
+        </div>
+      </div>
+
+      {/* Tabs + Direct Farmer Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setTab('collections')} className={tab === 'collections' ? 'btn-primary' : 'btn-secondary'}>
+            <Droplets className="h-4 w-4" /> Milk Entries ({collections.length})
+          </button>
+          <button onClick={() => setTab('farmers')} className={tab === 'farmers' ? 'btn-primary' : 'btn-secondary'}>
+            <Users className="h-4 w-4" /> Farmers &amp; Hisaab ({tableFilteredSuppliers.length})
+          </button>
+        </div>
+
+        <div className="relative w-full sm:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+          <input
+            type="text"
+            value={tableSearch}
+            onChange={(e) => {
+              setTableSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search Farmer ID (KIS-001), Name, Phone..."
+            className="input-field pl-9 pr-8"
+          />
+          {tableSearch && (
+            <button
+              type="button"
+              onClick={() => {
+                setTableSearch('');
+                setPage(1);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#1F2937]"
+              title="Clear search"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {tab === 'collections' ? (
+        <DataTable
+          loading={loading}
+          data={collections}
+          page={page}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          columns={[
+            {
+              key: 'date',
+              header: 'Date / Shift',
+              render: (m) => (
+                <div>
+                  <p className="text-xs font-medium">{formatDateTime(m.collectionDate)}</p>
+                  <span className="text-[11px] text-[#64748B]">
+                    {m.shift} • {m.milkType}
+                  </span>
+                </div>
+              ),
+            },
+            {
+              key: 'sup',
+              header: 'Kisan (Farmer)',
+              render: (m) => (
+                <button
+                  type="button"
+                  onClick={() => m.supplierId?._id && openFarmerLedger(m.supplierId._id)}
+                  className="text-left hover:underline"
+                >
+                  <div className="flex items-center gap-1.5">
+                    {m.supplierId?.farmerCode && (
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#14532D]">
+                        {m.supplierId.farmerCode}
+                      </span>
+                    )}
+                    <span className="font-semibold text-[#14532D]">{m.supplierId?.name || '-'}</span>
+                  </div>
+                  {(m.supplierId?.phone || m.supplierId?.address) && (
+                    <p className="text-[11px] text-[#64748B]">
+                      {m.supplierId?.phone} {m.supplierId?.address ? `• ${m.supplierId.address}` : ''}
+                    </p>
+                  )}
+                </button>
+              ),
+            },
+            { key: 'qty', header: 'Qty (L)', render: (m) => <span className="font-bold">{m.quantityLitres} L</span> },
+            { key: 'qc', header: 'Fat / SNF', render: (m) => `${m.fatPercent}% / ${m.snfPercent}%` },
+            {
+              key: 'rate',
+              header: 'Fat Rate & Price/L',
+              render: (m) => (
+                <div className="text-xs">
+                  <p className="font-semibold text-[#1F2937]">{formatINR(m.ratePerLitre)}/L</p>
+                  {m.ratePerFat > 0 && <p className="text-[11px] text-[#64748B]">@{formatINR(m.ratePerFat)}/Fat</p>}
+                </div>
+              ),
+            },
+            { key: 'qual', header: 'Quality', render: (m) => <StatusBadge status={m.qualityStatus} /> },
+            {
+              key: 'amt',
+              header: 'Total Bill',
+              render: (m) => <span className="font-bold text-[#166534]">{formatINR(m.totalAmount)}</span>,
+            },
+            { key: 'pay', header: 'Payment', render: (m) => <StatusBadge status={m.paymentStatus} /> },
+          ]}
+        />
+      ) : (
+        <DataTable
+          loading={loading}
+          data={tableFilteredSuppliers}
+          emptyMessage={tableSearch ? 'No farmers matched your search.' : "No farmers added yet. Click 'Add Farmer' above."}
+          columns={[
+            {
+              key: 'id',
+              header: 'Farmer ID',
+              render: (s) => (
+                <span className="inline-block rounded bg-emerald-100 px-2 py-0.5 font-mono text-xs font-bold text-[#14532D]">
+                  {s.farmerCode || '-'}
+                </span>
+              ),
+            },
+            {
+              key: 'name',
+              header: 'Farmer',
+              render: (s) => (
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="font-semibold text-[#1F2937]">{s.name}</p>
+                    {s.isActive === false && (
+                      <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Inactive</span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#64748B]">{s.phone} {s.address ? `• ${s.address}` : ''}</p>
+                </div>
+              ),
+            },
+            { key: 'qty', header: 'Total Milk', render: (s) => <span className="font-semibold">{s.stats?.totalLitres || 0} L</span> },
+            { key: 'earned', header: 'Total Earned', render: (s) => formatINR(s.stats?.totalEarned || 0) },
+            { key: 'paid', header: 'Total Paid', render: (s) => <span className="text-emerald-700">{formatINR(s.stats?.totalPaid || 0)}</span> },
+            {
+              key: 'due',
+              header: 'Pending Due',
+              render: (s) => (
+                <span className={(s.stats?.pendingBalance || 0) > 0 ? 'font-bold text-red-600' : 'font-semibold text-emerald-700'}>
+                  {formatINR(s.stats?.pendingBalance || 0)}
+                </span>
+              ),
+            },
+            {
+              key: 'act',
+              header: 'Actions & Hisaab',
+              render: (s) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openEditFarmerModal(s)}
+                    className="btn-secondary px-2.5 py-1.5 text-xs"
+                    title="Edit Farmer Details"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </button>
+                  <button type="button" onClick={() => openFarmerLedger(s._id)} className="btn-primary px-3 py-1.5 text-xs">
+                    <IndianRupee className="h-3.5 w-3.5" /> Hisaab / Pay
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {/* Milk Collection Entry Modal */}
+      <Modal open={milkOpen} onClose={() => setMilkOpen(false)} title="Record Farmer Milk Collection" maxWidth="max-w-xl">
+        <form onSubmit={handleRecordMilk} className="space-y-4">
+          <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#FFFDF5] p-3">
+            <div className="flex items-center justify-between">
+              <label className="label-text mb-0">Search &amp; Select Farmer (ID, Name, Mobile, Village)</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setMilkOpen(false);
+                  openAddFarmerModal();
+                }}
+                className="text-xs font-semibold text-[#166534] hover:underline"
+              >
+                + Add New Farmer
+              </button>
+            </div>
+
+            {selectedMilkFarmer ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="rounded bg-[#166534] px-2 py-0.5 font-mono text-xs font-bold text-white">
+                    {selectedMilkFarmer.farmerCode || 'ID'}
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-[#14532D]">{selectedMilkFarmer.name}</p>
+                    <p className="text-[11px] text-[#475569]">
+                      {selectedMilkFarmer.phone} {selectedMilkFarmer.address ? `• ${selectedMilkFarmer.address}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMilkForm({ ...milkForm, supplierId: '' });
+                    setModalFarmerQuery('');
+                  }}
+                  className="btn-secondary px-2.5 py-1 text-xs"
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={modalFarmerQuery}
+                    onChange={(e) => setModalFarmerQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && modalFilteredFarmers.length === 1) {
+                        e.preventDefault();
+                        setMilkForm({ ...milkForm, supplierId: modalFilteredFarmers[0]._id });
+                      }
+                    }}
+                    placeholder="Type ID (e.g. KIS-001 ya 001), Naam, Mobile ya Gaon..."
+                    className="input-field bg-white pl-9"
+                  />
+                </div>
+                <div className="max-h-44 divide-y divide-[#E5E7EB] overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white">
+                  {modalFilteredFarmers.length === 0 ? (
+                    <p className="p-3 text-center text-xs text-[#64748B]">
+                      Koi farmer nahi mila. Naam ya ID check karein.
+                    </p>
+                  ) : (
+                    modalFilteredFarmers.slice(0, 30).map((s) => (
+                      <button
+                        key={s._id}
+                        type="button"
+                        onClick={() => setMilkForm({ ...milkForm, supplierId: s._id })}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-[#F0FDF4]"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#14532D]">
+                            {s.farmerCode || 'FARMER'}
+                          </span>
+                          <div>
+                            <p className="font-semibold text-[#1F2937]">{s.name}</p>
+                            <p className="text-[11px] text-[#64748B]">
+                              {s.phone} {s.address ? `• ${s.address}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-semibold text-[#166534]">Select &rarr;</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="label-text">Farmer / Supplier</label>
-              <select required value={milkForm.supplierId} onChange={(e) => {
-            const sup = suppliers.find((s) => s._id === e.target.value);
-            setMilkForm({
-                ...milkForm,
-                supplierId: e.target.value,
-                ratePerLitre: sup ? String(sup.defaultMilkRate) : milkForm.ratePerLitre,
-            });
-        }} className="input-field">
-                <option value="">Select Farmer...</option>
-                {suppliers.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
+              <label className="label-text">Shift</label>
+              <select value={milkForm.shift} onChange={(e) => handleMilkFieldChange('shift', e.target.value)} className="input-field">
+                <option value="MORNING">Morning</option>
+                <option value="EVENING">Evening</option>
               </select>
             </div>
             <div>
-              <label className="label-text">Shift & Milk Type</label>
-              <div className="grid grid-cols-2 gap-2">
-                <select value={milkForm.shift} onChange={(e) => setMilkForm({ ...milkForm, shift: e.target.value })} className="input-field">
-                  <option value="MORNING">Morning</option>
-                  <option value="EVENING">Evening</option>
-                </select>
-                <select value={milkForm.milkType} onChange={(e) => setMilkForm({ ...milkForm, milkType: e.target.value })} className="input-field">
-                  <option value="COW">Cow</option>
-                  <option value="BUFFALO">Buffalo</option>
-                  <option value="MIXED">Mixed</option>
-                </select>
-              </div>
+              <label className="label-text">Milk Type</label>
+              <select value={milkForm.milkType} onChange={(e) => handleMilkFieldChange('milkType', e.target.value)} className="input-field">
+                <option value="COW">Cow</option>
+                <option value="BUFFALO">Buffalo</option>
+                <option value="MIXED">Mixed</option>
+              </select>
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="label-text">Quantity (L)</label>
-              <input type="number" step="0.1" min="0.1" required value={milkForm.quantityLitres} onChange={(e) => setMilkForm({ ...milkForm, quantityLitres: e.target.value })} className="input-field"/>
+              <label className="label-text">Quantity (Litres)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                placeholder="e.g. 2 or 4.4"
+                value={milkForm.quantityLitres}
+                onChange={(e) => handleMilkFieldChange('quantityLitres', e.target.value)}
+                className="input-field"
+              />
             </div>
             <div>
               <label className="label-text">Fat %</label>
-              <input type="number" step="0.1" min="0" required value={milkForm.fatPercent} onChange={(e) => setMilkForm({ ...milkForm, fatPercent: e.target.value })} className="input-field"/>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="15"
+                required
+                value={milkForm.fatPercent}
+                onChange={(e) => handleMilkFieldChange('fatPercent', e.target.value)}
+                className="input-field"
+              />
             </div>
             <div>
-              <label className="label-text">SNF %</label>
-              <input type="number" step="0.1" min="0" required value={milkForm.snfPercent} onChange={(e) => setMilkForm({ ...milkForm, snfPercent: e.target.value })} className="input-field"/>
+              <label className="label-text">SNF % (Optional)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="15"
+                value={milkForm.snfPercent}
+                onChange={(e) => handleMilkFieldChange('snfPercent', e.target.value)}
+                className="input-field"
+              />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 rounded-lg border border-emerald-200 bg-[#F0FDF4]/60 p-3">
             <div>
-              <label className="label-text">Rate / L (₹)</label>
-              <input type="number" step="0.5" min="0" required value={milkForm.ratePerLitre} onChange={(e) => setMilkForm({ ...milkForm, ratePerLitre: e.target.value })} className="input-field"/>
+              <label className="label-text">₹ / Fat (Editable)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={milkForm.ratePerFat}
+                onChange={(e) => handleMilkFieldChange('ratePerFat', e.target.value)}
+                className="input-field bg-white"
+              />
+              <p className="mt-1 text-[10px] text-[#64748B]">Special kisan ke liye ₹/Fat edit kar sakte hain</p>
             </div>
             <div>
+              <label className="label-text">Rate / Litre (₹ Editable)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={milkForm.ratePerLitre}
+                onChange={(e) => setMilkForm({ ...milkForm, ratePerLitre: e.target.value })}
+                className="input-field bg-white font-bold text-[#14532D]"
+              />
+              <p className="mt-1 text-[10px] text-[#64748B]">Auto: Fat % × ₹/Fat (ya direct edit karein)</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div>
               <label className="label-text">Quality Test</label>
-              <select value={milkForm.qualityStatus} onChange={(e) => setMilkForm({ ...milkForm, qualityStatus: e.target.value })} className="input-field">
+              <select value={milkForm.qualityStatus} onChange={(e) => handleMilkFieldChange('qualityStatus', e.target.value)} className="input-field">
                 <option value="ACCEPTED">Accepted</option>
                 <option value="REJECTED">Rejected</option>
               </select>
             </div>
             <div>
               <label className="label-text">Payment Mode</label>
-              <select value={milkForm.paymentMethod} onChange={(e) => setMilkForm({ ...milkForm, paymentMethod: e.target.value })} className="input-field">
-                <option value="CREDIT">Credit (Ledger)</option>
-                <option value="CASH">Cash (Plant Gala)</option>
-                <option value="ONLINE">Bank/UPI (Online Gala)</option>
+              <select value={milkForm.paymentMethod} onChange={(e) => handleMilkFieldChange('paymentMethod', e.target.value)} className="input-field">
+                <option value="CREDIT">Credit (Hisaab)</option>
+                <option value="CASH">Cash (Gala)</option>
+                <option value="ONLINE">Online / UPI Gala</option>
               </select>
             </div>
+            {milkForm.paymentMethod !== 'CREDIT' && (
+              <div>
+                <label className="label-text">Paid Now (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder={estimatedTotal.toFixed(2)}
+                  value={milkForm.paidAmount}
+                  onChange={(e) => setMilkForm({ ...milkForm, paidAmount: e.target.value })}
+                  className="input-field"
+                />
+              </div>
+            )}
           </div>
 
-          <div className="rounded-lg bg-[#F0FDF4] p-3 text-sm font-bold text-[#14532D]">
-            Estimated Purchase Amount:{' '}
-            {milkForm.qualityStatus === 'REJECTED'
-            ? formatINR(0)
-            : formatINR(Number(milkForm.quantityLitres || 0) * Number(milkForm.ratePerLitre || 0))}
+          <div className="rounded-lg bg-[#14532D] p-3 text-sm font-bold text-white">
+            Kisan Bill Amount: {formatINR(estimatedTotal)}
           </div>
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setMilkOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Save Collection</button>
+            <button type="submit" disabled={submittingMilk} className="btn-primary">
+              {submittingMilk ? 'Saving...' : 'Save Collection'}
+            </button>
           </div>
         </form>
       </Modal>
 
-      <Modal open={supOpen} onClose={() => setSupOpen(false)} title="Add Farmer / Supplier">
-        <form onSubmit={handleCreateSupplier} className="space-y-4">
-          <div>
-            <label className="label-text">Supplier / Farmer Name</label>
-            <input required value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} className="input-field"/>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+      {/* Update Default Fat Rates Modal (Admin Only) */}
+      <Modal open={rateModalOpen} onClose={() => setRateModalOpen(false)} title={`Milk Fat Rates — ${rateInfo.locationName || ''}`}>
+        <form onSubmit={handleSaveFatRates} className="space-y-4">
+          <p className="text-xs text-[#64748B]">
+            Rate/Litre = <strong>Fat % × ₹ per Fat</strong> formula se calculate hoga.
+          </p>
+          <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="label-text">Phone</label>
-              <input required value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })} className="input-field"/>
+              <label className="label-text">Cow (₹ / Fat)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                required
+                value={rateForm.cowRatePerFat}
+                onChange={(e) => setRateForm({ ...rateForm, cowRatePerFat: e.target.value })}
+                className="input-field"
+              />
             </div>
             <div>
-              <label className="label-text">Type</label>
-              <select value={supForm.supplierType} onChange={(e) => setSupForm({ ...supForm, supplierType: e.target.value })} className="input-field">
-                <option value="FARMER">Milk Farmer</option>
-                <option value="RAW_MATERIAL">Raw Material</option>
-                <option value="PACKAGING">Packaging</option>
-                <option value="GENERAL">General</option>
+              <label className="label-text">Buffalo (₹ / Fat)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                required
+                value={rateForm.buffaloRatePerFat}
+                onChange={(e) => setRateForm({ ...rateForm, buffaloRatePerFat: e.target.value })}
+                className="input-field"
+              />
+            </div>
+            <div>
+              <label className="label-text">Mixed (₹ / Fat)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                required
+                value={rateForm.mixedRatePerFat}
+                onChange={(e) => setRateForm({ ...rateForm, mixedRatePerFat: e.target.value })}
+                className="input-field"
+              />
+            </div>
+          </div>
+
+          {rateInfo.milkProducts?.length > 0 && (
+            <div>
+              <label className="label-text">Default Loose Milk Tank Product</label>
+              <select
+                value={rateForm.looseMilkProductId}
+                onChange={(e) => setRateForm({ ...rateForm, looseMilkProductId: e.target.value })}
+                className="input-field"
+              >
+                {rateInfo.milkProducts.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.name} ({p.unit})
+                  </option>
+                ))}
               </select>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-text">Default Milk Rate (₹/L)</label>
-              <input type="number" min="0" value={supForm.defaultMilkRate} onChange={(e) => setSupForm({ ...supForm, defaultMilkRate: e.target.value })} className="input-field"/>
-            </div>
-            <div>
-              <label className="label-text">Village / Address</label>
-              <input value={supForm.address} onChange={(e) => setSupForm({ ...supForm, address: e.target.value })} className="input-field"/>
-            </div>
-          </div>
+          )}
+
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setSupOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary"><Plus className="h-4 w-4"/> Save Supplier</button>
+            <button type="button" onClick={() => setRateModalOpen(false)} className="btn-secondary">Cancel</button>
+            <button type="submit" className="btn-primary">Save Fat Rates</button>
           </div>
         </form>
       </Modal>
-    </div>);
+
+      {/* Add / Edit Farmer Modal */}
+      <Modal
+        open={supOpen}
+        onClose={() => {
+          setSupOpen(false);
+          setEditingFarmerId(null);
+        }}
+        title={editingFarmerId ? 'Edit Farmer (Kisan)' : 'Add Milk Farmer (Kisan)'}
+      >
+        <form onSubmit={handleSaveSupplier} className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="label-text">Farmer ID No.</label>
+              <input
+                value={supForm.farmerCode}
+                onChange={(e) => setSupForm({ ...supForm, farmerCode: e.target.value.toUpperCase() })}
+                className="input-field font-mono"
+                placeholder="Auto (KIS-001)"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="label-text">Farmer Name</label>
+              <input required minLength={2} value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} className="input-field" placeholder="Kisan ka naam" />
+            </div>
+          </div>
+          <div>
+            <label className="label-text">Mobile Number</label>
+            <input required minLength={8} value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })} className="input-field" placeholder="10-digit mobile" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label-text">Village / Address</label>
+              <input value={supForm.address} onChange={(e) => setSupForm({ ...supForm, address: e.target.value })} className="input-field" />
+            </div>
+            <div>
+              <label className="label-text">Opening Balance (₹ Due)</label>
+              <input type="number" min="0" value={supForm.openingBalance} onChange={(e) => setSupForm({ ...supForm, openingBalance: e.target.value })} className="input-field" />
+            </div>
+          </div>
+          <div>
+            <label className="label-text">Bank / UPI Details (Optional)</label>
+            <input value={supForm.bankDetails} onChange={(e) => setSupForm({ ...supForm, bankDetails: e.target.value })} className="input-field" placeholder="UPI ID or Account number" />
+          </div>
+          {editingFarmerId && (
+            <label className="flex items-center gap-2 text-xs font-medium text-[#1F2937]">
+              <input
+                type="checkbox"
+                checked={supForm.isActive}
+                onChange={(e) => setSupForm({ ...supForm, isActive: e.target.checked })}
+                className="h-4 w-4 rounded border-slate-300 text-[#166534]"
+              />
+              Farmer Active (milk entry ke dropdown me dikhega)
+            </label>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSupOpen(false);
+                setEditingFarmerId(null);
+              }}
+              className="btn-secondary"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary">
+              <Plus className="h-4 w-4" /> {editingFarmerId ? 'Update Farmer' : 'Save Farmer'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Farmer Ledger & Payment Settlement Modal */}
+      <Modal
+        open={Boolean(ledgerData)}
+        onClose={() => setLedgerData(null)}
+        title={`Kisan Hisaab — ${ledgerData?.supplier?.farmerCode ? `[${ledgerData.supplier.farmerCode}] ` : ''}${ledgerData?.supplier?.name || ''}`}
+        maxWidth="max-w-3xl"
+      >
+        {ledgerData && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3">
+                <p className="text-[11px] text-[#64748B]">Total Milk</p>
+                <p className="text-base font-bold text-[#1F2937]">{ledgerData.summary.totalLitres} L</p>
+                <p className="text-[10px] text-[#64748B]">Avg Fat: {ledgerData.summary.avgFat}%</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#F0FDF4] p-3">
+                <p className="text-[11px] text-[#64748B]">Total Kamai</p>
+                <p className="text-base font-bold text-[#166534]">{formatINR(ledgerData.summary.totalEarned)}</p>
+              </div>
+              <div className="rounded-lg border border-[#E5E7EB] bg-white p-3">
+                <p className="text-[11px] text-[#64748B]">Total Paid</p>
+                <p className="text-base font-bold text-[#1F2937]">{formatINR(ledgerData.summary.totalPaid)}</p>
+              </div>
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                <p className="text-[11px] text-red-700">Baaki Dena (Due)</p>
+                <p className="text-base font-bold text-red-700">{formatINR(ledgerData.summary.pendingBalance)}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[#64748B]">
+                Mobile: <strong>{ledgerData.supplier.phone}</strong> {ledgerData.supplier.bankDetails ? `• Bank/UPI: ${ledgerData.supplier.bankDetails}` : ''}
+              </p>
+              <a
+                href={buildFarmerWhatsAppUrl({
+                  farmer: ledgerData.supplier,
+                  summary: ledgerData.summary,
+                  collections: ledgerData.collections,
+                  locationName: rateInfo.locationName,
+                })}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100"
+              >
+                <MessageCircle className="h-4 w-4" /> Send Hisaab on WhatsApp
+              </a>
+            </div>
+
+            {ledgerData.summary.pendingBalance > 0 && (
+              <form onSubmit={handlePayFarmer} className="rounded-xl border border-emerald-200 bg-[#F0FDF4]/60 p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase text-[#14532D]">Pay Farmer (Gala Se Hisaab Chukayein)</h4>
+                  <button
+                    type="button"
+                    onClick={() => setPayAmount(String(ledgerData.summary.pendingBalance))}
+                    className="text-xs font-semibold text-[#166534] underline"
+                  >
+                    Fill Full ({formatINR(ledgerData.summary.pendingBalance)})
+                  </button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-4">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    max={ledgerData.summary.pendingBalance}
+                    required
+                    placeholder="Amount (₹)"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="input-field bg-white"
+                  />
+                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="input-field bg-white">
+                    <option value="CASH">Cash Gala</option>
+                    <option value="ONLINE">Online / UPI Gala</option>
+                  </select>
+                  <input
+                    placeholder="Note (optional)"
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    className="input-field bg-white"
+                  />
+                  <button type="submit" disabled={paying} className="btn-primary">
+                    <CheckCircle2 className="h-4 w-4" /> {paying ? 'Paying...' : 'Pay Now'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="max-h-60 overflow-y-auto rounded-lg border border-[#E5E7EB]">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50">
+                  <tr>
+                    <th className="p-2">Date</th>
+                    <th className="p-2">Milk</th>
+                    <th className="p-2">Qty</th>
+                    <th className="p-2">Fat %</th>
+                    <th className="p-2">Rate</th>
+                    <th className="p-2">Amount</th>
+                    <th className="p-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {ledgerData.collections.map((c) => (
+                    <tr key={c._id}>
+                      <td className="p-2">{formatDateTime(c.collectionDate)}</td>
+                      <td className="p-2">{c.shift} • {c.milkType}</td>
+                      <td className="p-2 font-bold">{c.quantityLitres} L</td>
+                      <td className="p-2">{c.fatPercent}%</td>
+                      <td className="p-2">{formatINR(c.ratePerLitre)}/L {c.ratePerFat ? `(@${c.ratePerFat}/F)` : ''}</td>
+                      <td className="p-2 font-bold text-[#166534]">{formatINR(c.totalAmount)}</td>
+                      <td className="p-2"><StatusBadge status={c.paymentStatus} /></td>
+                    </tr>
+                  ))}
+                  {ledgerData.payments
+                    .filter((p) => p.referenceType === 'FARMER_SETTLEMENT')
+                    .map((p) => (
+                      <tr key={p._id} className="bg-emerald-50/40">
+                        <td className="p-2">{formatDateTime(p.createdAt)}</td>
+                        <td className="p-2 font-semibold text-[#14532D]" colSpan={4}>
+                          Payment Settled ({p.paymentMethod}) {p.notes ? `— ${p.notes}` : ''}
+                        </td>
+                        <td className="p-2 font-bold text-emerald-700">-{formatINR(p.amount)}</td>
+                        <td className="p-2"><StatusBadge status="PAID" /></td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
 }

@@ -22,12 +22,13 @@ export function CheckoutPage() {
         phone: user?.phone || '',
         line1: '',
         line2: '',
-        city: 'Pune',
-        state: 'Maharashtra',
+        city: '',
+        state: 'Madhya Pradesh',
         pincode: '',
     });
     const [notes, setNotes] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const [upiSubmitting, setUpiSubmitting] = useState(false);
     const [placedOrder, setPlacedOrder] = useState(null);
     const [utrNumber, setUtrNumber] = useState('');
     const [screenshotUrl, setScreenshotUrl] = useState('');
@@ -41,7 +42,7 @@ export function CheckoutPage() {
         }
     }, [user]);
     useEffect(() => {
-        api.get('/catalog/settings').then((r) => setSettings(r.data.data));
+        api.get('/catalog/settings').then((r) => setSettings(r.data.data)).catch(() => {});
         if (user?.role === 'CUSTOMER') {
             api.get('/customers/me/addresses').then((r) => {
                 const list = (r.data.data || []);
@@ -51,7 +52,7 @@ export function CheckoutPage() {
                     setSelectedAddressId(def._id);
                 else
                     setUseNewAddress(true);
-            });
+            }).catch(() => {});
         }
     }, [user]);
     if (!user) {
@@ -97,12 +98,15 @@ export function CheckoutPage() {
               <div className="flex flex-col items-center gap-2">
                 <img src={placedOrder.upiDetails.qrDataUrl} alt="UPI QR" className="h-48 w-48 rounded-lg border bg-white p-2"/>
                 <p className="text-xs text-[#64748B]">
-                  UPI ID: <strong className="text-[#1F2937]">{settings?.upiId || 'suddhantadairy@okicici'}</strong>
+                  UPI ID: <strong className="text-[#1F2937]">{settings?.upiId || 'suddhantadairy@upi'}</strong>
                 </p>
               </div>
 
               <form onSubmit={async (e) => {
                     e.preventDefault();
+                    if (upiSubmitting)
+                        return;
+                    setUpiSubmitting(true);
                     try {
                         await api.post(`/orders/${placedOrder.order._id}/upi-proof`, {
                             utrNumber,
@@ -114,6 +118,9 @@ export function CheckoutPage() {
                     }
                     catch (err) {
                         dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+                    }
+                    finally {
+                        setUpiSubmitting(false);
                     }
                 }} className="space-y-3 border-t border-[#E5E7EB] pt-3">
                 <p className="text-xs text-[#64748B]">
@@ -134,13 +141,14 @@ export function CheckoutPage() {
                     try {
                         const up = await api.post('/catalog/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
                         setScreenshotUrl(up.data.data.url);
+                        dispatch(addToast({ type: 'success', message: 'Screenshot uploaded' }));
                     }
-                    catch {
-                        // optional
+                    catch (err) {
+                        dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
                     }
                 }} className="text-xs"/>
                 </div>
-                <button type="submit" className="btn-primary w-full">Submit UPI Payment Proof</button>
+                <button type="submit" disabled={upiSubmitting} className="btn-primary w-full">{upiSubmitting ? 'Submitting...' : 'Submit UPI Payment Proof'}</button>
               </form>
             </div>)}
 
@@ -148,6 +156,15 @@ export function CheckoutPage() {
             <Link to="/account" className="btn-primary flex-1">Track My Order</Link>
             <Link to="/products" className="btn-secondary flex-1">Continue Shopping</Link>
           </div>
+        </div>
+      </div>);
+    }
+    if (!cartItems.length) {
+        return (<div className="mx-auto max-w-lg px-4 py-14 text-center">
+        <div className="card space-y-4 p-6">
+          <h2 className="text-xl font-bold text-[#14532D]">Your Cart is Empty</h2>
+          <p className="text-sm text-[#64748B]">Add fresh dairy products to your cart before proceeding to checkout.</p>
+          <Link to="/products" className="btn-primary inline-flex">Browse Products</Link>
         </div>
       </div>);
     }
@@ -231,11 +248,13 @@ export function CheckoutPage() {
                       </div>
                     </label>))}
                 </div>) : (<div className="grid gap-3 sm:grid-cols-2">
-                  <input required placeholder="Full Name" value={newAddr.fullName} onChange={(e) => setNewAddr({ ...newAddr, fullName: e.target.value })} className="input-field"/>
-                  <input required placeholder="Phone" value={newAddr.phone} onChange={(e) => setNewAddr({ ...newAddr, phone: e.target.value })} className="input-field"/>
-                  <input required placeholder="Address Line 1" value={newAddr.line1} onChange={(e) => setNewAddr({ ...newAddr, line1: e.target.value })} className="input-field sm:col-span-2"/>
-                  <input required placeholder="City" value={newAddr.city} onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })} className="input-field"/>
-                  <input required placeholder="Pincode" value={newAddr.pincode} onChange={(e) => setNewAddr({ ...newAddr, pincode: e.target.value })} className="input-field"/>
+                  <input required minLength={2} placeholder="Full Name" value={newAddr.fullName} onChange={(e) => setNewAddr({ ...newAddr, fullName: e.target.value })} className="input-field"/>
+                  <input required minLength={8} placeholder="Phone" value={newAddr.phone} onChange={(e) => setNewAddr({ ...newAddr, phone: e.target.value })} className="input-field"/>
+                  <input required minLength={4} placeholder="Address Line 1" value={newAddr.line1} onChange={(e) => setNewAddr({ ...newAddr, line1: e.target.value })} className="input-field sm:col-span-2"/>
+                  <input placeholder="Landmark / Line 2 (Optional)" value={newAddr.line2} onChange={(e) => setNewAddr({ ...newAddr, line2: e.target.value })} className="input-field sm:col-span-2"/>
+                  <input required minLength={2} placeholder="City" value={newAddr.city} onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })} className="input-field"/>
+                  <input required minLength={2} placeholder="State" value={newAddr.state} onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })} className="input-field"/>
+                  <input required minLength={4} placeholder="Pincode" value={newAddr.pincode} onChange={(e) => setNewAddr({ ...newAddr, pincode: e.target.value })} className="input-field sm:col-span-2"/>
                 </div>)}
             </div>)}
 

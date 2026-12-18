@@ -14,8 +14,12 @@ api.interceptors.request.use((config) => {
 let isRefreshing = false;
 let pendingQueue = [];
 let onUnauthorizedHandler = null;
+let onTokenRefreshedHandler = null;
 export function registerUnauthorizedHandler(handler) {
     onUnauthorizedHandler = handler;
+}
+export function registerTokenRefreshedHandler(handler) {
+    onTokenRefreshedHandler = handler;
 }
 function processQueue(token) {
     pendingQueue.forEach((cb) => cb(token));
@@ -47,6 +51,7 @@ api.interceptors.response.use((res) => res, async (error) => {
             localStorage.setItem('sd_access_token', accessToken);
             if (refreshToken)
                 localStorage.setItem('sd_refresh_token', refreshToken);
+            onTokenRefreshedHandler?.(accessToken);
             processQueue(accessToken);
             originalRequest.headers.Authorization = `Bearer ${accessToken}`;
             return api(originalRequest);

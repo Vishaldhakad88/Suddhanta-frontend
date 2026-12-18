@@ -1,4 +1,4 @@
-import { AlertCircle, Banknote, Building2, Factory, IndianRupee, Landmark, Package, ShoppingBag, Store, TrendingUp, Users, } from 'lucide-react';
+import { AlertCircle, Banknote, Building2, Droplets, Factory, IndianRupee, Landmark, Package, ShoppingBag, Store, TrendingUp, Users, } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis, } from 'recharts';
@@ -13,18 +13,39 @@ export function AdminDashboardPage() {
     const [data, setData] = useState(null);
     const [marginData, setMarginData] = useState(null);
     const [loading, setLoading] = useState(true);
-    useEffect(() => {
-        Promise.all([api.get('/reports/admin-dashboard'), api.get('/reports/product-margin')])
+    const [error, setError] = useState('');
+    const loadDashboard = () => {
+        setLoading(true);
+        setError('');
+        Promise.allSettled([api.get('/reports/admin-dashboard'), api.get('/reports/product-margin')])
             .then(([dashRes, marRes]) => {
-            setData(dashRes.data.data);
-            setMarginData(marRes.data.data);
+            if (dashRes.status === 'fulfilled') {
+                setData(dashRes.value.data.data);
+            }
+            else {
+                const msg = getApiErrorMessage(dashRes.reason);
+                setError(msg);
+                dispatch(addToast({ type: 'error', message: msg }));
+            }
+            if (marRes.status === 'fulfilled') {
+                setMarginData(marRes.value.data.data);
+            }
         })
-            .catch((err) => dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) })))
             .finally(() => setLoading(false));
-    }, [dispatch]);
-    if (loading || !data) {
+    };
+    useEffect(() => {
+        loadDashboard();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    if (loading) {
         return (<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 12 }).map((_, i) => (<div key={i} className="h-24 animate-pulse rounded-xl bg-slate-100"/>))}
+      </div>);
+    }
+    if (!data) {
+        return (<div className="card space-y-3 p-8 text-center">
+        <p className="text-sm font-semibold text-red-600">{error || 'Unable to load Super Admin dashboard'}</p>
+        <button type="button" onClick={loadDashboard} className="btn-primary mx-auto text-xs">Retry</button>
       </div>);
     }
     const { kpis, charts } = data;
@@ -57,6 +78,8 @@ export function AdminDashboardPage() {
         <StatCard to="/admin/locations" title="Total Shops" value={kpis.totalShops} icon={<Store className="h-5 w-5"/>}/>
         <StatCard to="/admin/staff" title="Staff / Customers" value={`${kpis.totalStaff} / ${kpis.totalCustomers}`} icon={<Users className="h-5 w-5"/>}/>
         <StatCard to="/admin/production" title="Production / Stock" value={`${kpis.totalProduction} / ${kpis.availableStock}`} subtitle="Total produced / on hand" icon={<Package className="h-5 w-5"/>}/>
+        <StatCard to="/admin/milk" title="Available Milk (All Tanks)" value={`${kpis.rawMilkStock ?? 0} L`} subtitle={`Collected Today: ${kpis.todayMilkCollection ?? 0} L`} icon={<Droplets className="h-5 w-5"/>}/>
+        <StatCard to="/admin/milk" title="Average Milk Fat" value={`${kpis.avgMilkFat ?? 0}%`} subtitle={`Today Avg Fat: ${kpis.todayAvgFat ?? 0}%`} icon={<Droplets className="h-5 w-5"/>} accent="amber"/>
       </div>
 
       {/* Charts */}

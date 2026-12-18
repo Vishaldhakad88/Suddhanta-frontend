@@ -1,21 +1,23 @@
-import { Eye, Factory, Plus, Power, Store, Trash2 } from 'lucide-react';
+import { Factory, LogIn, Plus, Power, Store, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
+import { switchToLocation } from '../../store/authSlice';
 import { useAppDispatch } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
-import { formatDateTime, formatINR } from '../../utils/format';
 export function AdminLocationsPage() {
     const dispatch = useAppDispatch();
+    const navigate = useNavigate();
     const [plants, setPlants] = useState([]);
     const [shops, setShops] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [switchingId, setSwitchingId] = useState(null);
     const [plantOpen, setPlantOpen] = useState(false);
     const [shopOpen, setShopOpen] = useState(false);
-    const [inspectData, setInspectData] = useState(null);
     const [statusTarget, setStatusTarget] = useState(null);
     const [toggling, setToggling] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
@@ -87,13 +89,18 @@ export function AdminLocationsPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
-    const inspectShop = async (shopId) => {
+    const handleDirectLogin = async (locationType, item) => {
+        setSwitchingId(item._id);
         try {
-            const res = await api.get(`/admin/shops/${shopId}/inspect`);
-            setInspectData(res.data.data);
+            const res = await dispatch(switchToLocation({ locationType, targetId: item._id })).unwrap();
+            dispatch(addToast({ type: 'success', message: res.message || `Logged into ${item.name}` }));
+            navigate(locationType === 'PLANT' ? '/plant' : '/shop');
         }
         catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            dispatch(addToast({ type: 'error', message: String(err || 'Unable to login to location') }));
+        }
+        finally {
+            setSwitchingId(null);
         }
     };
     const handleToggleLocationStatus = async () => {
@@ -160,6 +167,9 @@ export function AdminLocationsPage() {
                 key: 'act',
                 header: 'Actions',
                 render: (p) => (<div className="flex flex-wrap items-center gap-2">
+                  {p.isActive && (<button type="button" disabled={switchingId === p._id} onClick={() => handleDirectLogin('PLANT', p)} className="btn-primary px-2.5 py-1 text-xs">
+                      <LogIn className="h-3.5 w-3.5"/> {switchingId === p._id ? 'Opening...' : 'Login to Plant'}
+                    </button>)}
                   <button type="button" onClick={() => setStatusTarget({ type: 'plant', item: p })} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${p.isActive
                         ? 'border-red-200 text-red-600 hover:bg-red-50'
                         : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
@@ -195,6 +205,9 @@ export function AdminLocationsPage() {
                 key: 'ins',
                 header: 'Actions',
                 render: (s) => (<div className="flex flex-wrap items-center gap-2">
+                  {s.isActive && (<button type="button" disabled={switchingId === s._id} onClick={() => handleDirectLogin('SHOP', s)} className="btn-primary px-2.5 py-1 text-xs">
+                      <LogIn className="h-3.5 w-3.5"/> {switchingId === s._id ? 'Opening...' : 'Login to Shop'}
+                    </button>)}
                   <button type="button" onClick={() => setStatusTarget({ type: 'shop', item: s })} className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${s.isActive
                         ? 'border-red-200 text-red-600 hover:bg-red-50'
                         : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}>
@@ -203,9 +216,6 @@ export function AdminLocationsPage() {
                   {!s.isActive && (<button type="button" onClick={() => setDeleteTarget({ type: 'shop', item: s })} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100">
                       <Trash2 className="h-3.5 w-3.5"/> Remove
                     </button>)}
-                  <button type="button" onClick={() => inspectShop(s._id)} className="btn-secondary px-2.5 py-1 text-xs">
-                    <Eye className="h-3.5 w-3.5"/> Open Shop View
-                  </button>
                 </div>),
             },
         ]}/>
@@ -294,72 +304,6 @@ export function AdminLocationsPage() {
             <button type="submit" className="btn-primary">Create Shop</button>
           </div>
         </form>
-      </Modal>
-
-      {/* Shop Inspector Modal */}
-      <Modal open={Boolean(inspectData)} onClose={() => setInspectData(null)} title={`Shop Inspector — ${inspectData?.shop?.name || ''}`} maxWidth="max-w-4xl">
-        {inspectData && (<div className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-3">
-              {inspectData.galas.map((g) => (<div key={g._id} className="rounded-lg border border-[#E5E7EB] bg-[#F0FDF4] p-3">
-                  <p className="text-xs font-semibold text-[#14532D]">{g.accountType.replace('_', ' ')}</p>
-                  <p className="text-lg font-bold text-[#166534]">{formatINR(g.currentBalance)}</p>
-                </div>))}
-              <div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3">
-                <p className="text-xs font-semibold text-[#64748B]">Staff Assigned</p>
-                <p className="text-lg font-bold">{inspectData.staff.length}</p>
-              </div>
-            </div>
-
-            <div>
-              <h4 className="mb-2 text-xs font-bold uppercase text-[#64748B]">Recent Counter Sales</h4>
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-[#E5E7EB]">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="p-2">Invoice</th>
-                      <th className="p-2">Customer</th>
-                      <th className="p-2">Mode</th>
-                      <th className="p-2">Total</th>
-                      <th className="p-2">Date</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E5E7EB]">
-                    {inspectData.recentSales.map((s) => (<tr key={s._id}>
-                        <td className="p-2 font-mono">{s.invoiceNumber}</td>
-                        <td className="p-2">{s.customerName}</td>
-                        <td className="p-2">{s.paymentMethod}</td>
-                        <td className="p-2 font-bold">{formatINR(s.totalAmount)}</td>
-                        <td className="p-2">{formatDateTime(s.createdAt)}</td>
-                      </tr>))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div>
-              <h4 className="mb-2 text-xs font-bold uppercase text-[#64748B]">Shop Inventory Batches</h4>
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-[#E5E7EB]">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50">
-                    <tr>
-                      <th className="p-2">Product</th>
-                      <th className="p-2">Batch</th>
-                      <th className="p-2">On Hand</th>
-                      <th className="p-2">Reserved</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E5E7EB]">
-                    {inspectData.stockItems.map((i) => (<tr key={i._id}>
-                        <td className="p-2 font-medium">{i.productId?.name}</td>
-                        <td className="p-2 font-mono">{i.batchNumber}</td>
-                        <td className="p-2">{i.quantityOnHand} {i.productId?.unit}</td>
-                        <td className="p-2 text-amber-700">{i.quantityReserved}</td>
-                      </tr>))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>)}
       </Modal>
 
       <ConfirmDialog open={Boolean(statusTarget)} onClose={() => setStatusTarget(null)} onConfirm={handleToggleLocationStatus} loading={toggling} danger={Boolean(statusTarget?.item?.isActive)} title={`${statusTarget?.item?.isActive ? 'Deactivate' : 'Activate'} ${statusTarget?.type === 'plant' ? 'Plant' : 'Shop'}`} message={statusTarget?.item?.isActive

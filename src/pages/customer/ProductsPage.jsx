@@ -10,17 +10,19 @@ export function ProductsPage() {
     const [search, setSearch] = useState(searchParams.get('search') || '');
     const [categoryId, setCategoryId] = useState(searchParams.get('categoryId') || '');
     const [section, setSection] = useState(searchParams.get('section') || '');
-    const [maxPrice, setMaxPrice] = useState(1000);
+    const [maxPrice, setMaxPrice] = useState(5000);
     const [sortBy, setSortBy] = useState('popular');
     const [layout, setLayout] = useState('grid');
     const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
     const [page, setPage] = useState(1);
     const [loading, setLoading] = useState(true);
     const pageSize = 12;
+    const priceCap = useMemo(() => Math.max(1000, ...allProducts.map((p) => Number(p.defaultSellingPrice || 0))), [allProducts]);
     useEffect(() => {
         setSearch(searchParams.get('search') || '');
         setCategoryId(searchParams.get('categoryId') || '');
         setSection(searchParams.get('section') || '');
+        setPage(1);
     }, [searchParams]);
     useEffect(() => {
         setLoading(true);
@@ -29,8 +31,11 @@ export function ProductsPage() {
             api.get('/catalog/products?activeOnly=true&limit=200'),
         ])
             .then(([cRes, pRes]) => {
+            const list = pRes.data.data || [];
             setCategories(cRes.data.data || []);
-            setAllProducts(pRes.data.data || []);
+            setAllProducts(list);
+            const highest = Math.max(1000, ...list.map((p) => Number(p.defaultSellingPrice || 0)));
+            setMaxPrice(highest);
         })
             .catch(() => {
             setCategories([]);
@@ -138,7 +143,7 @@ export function ProductsPage() {
 
           <div className="card p-4">
             <h2 className="mb-3 text-sm font-bold text-[#1F2937]">Price Range</h2>
-            <input type="range" min={50} max={1000} step={10} value={maxPrice} onChange={(e) => {
+            <input type="range" min={50} max={priceCap} step={10} value={Math.min(maxPrice, priceCap)} onChange={(e) => {
             setMaxPrice(Number(e.target.value));
             setPage(1);
         }} className="w-full accent-[#166534]"/>
@@ -236,7 +241,7 @@ export function ProductsPage() {
                   <span>Max Price</span>
                   <span className="text-[#166534]">Up to ₹{maxPrice}</span>
                 </div>
-                <input type="range" min={50} max={1000} step={10} value={maxPrice} onChange={(e) => {
+                <input type="range" min={50} max={priceCap} step={10} value={Math.min(maxPrice, priceCap)} onChange={(e) => {
                 setMaxPrice(Number(e.target.value));
                 setPage(1);
             }} className="w-full accent-[#166534]"/>
@@ -245,7 +250,7 @@ export function ProductsPage() {
               <div className="flex gap-2 pt-2">
                 <button type="button" onClick={() => {
                 setSearch('');
-                setMaxPrice(1000);
+                setMaxPrice(priceCap);
                 selectCategory('');
                 setMobileFilterOpen(false);
             }} className="btn-secondary flex-1 text-xs">

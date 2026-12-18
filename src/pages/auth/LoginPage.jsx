@@ -28,7 +28,8 @@ export function LoginPage() {
     useEffect(() => {
         if (user) {
             const fromPath = location.state?.from;
-            const target = fromPath && !['/login', '/register', '/forgot-password'].includes(fromPath)
+            const skipFrom = !fromPath || ['/login', '/register', '/forgot-password'].includes(fromPath) || (user.role !== 'CUSTOMER' && fromPath === '/checkout');
+            const target = !skipFrom
                 ? fromPath
                 : getHomeRouteForRole(user.role);
             navigate(target, { replace: true });

@@ -29,6 +29,8 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
     const [loading, setLoading] = useState(true);
     const [galaModalOpen, setGalaModalOpen] = useState(false);
     const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [reversingId, setReversingId] = useState(null);
     const [galaForm, setGalaForm] = useState({
         locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
         plantId: user?.plantId || '',
@@ -62,7 +64,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
             setExpenses(expRes.data.data || []);
             setExpTotalPages(expRes.data.meta?.totalPages || 1);
             if (user?.role === 'SUPER_ADMIN') {
-                const [pRes, sRes] = await Promise.all([api.get('/admin/plants'), api.get('/admin/shops')]);
+                const [pRes, sRes] = await Promise.all([api.get('/admin/plants?activeOnly=true'), api.get('/admin/shops?activeOnly=true')]);
                 setPlants(pRes.data.data || []);
                 setShops(sRes.data.data || []);
             }
@@ -81,6 +83,9 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
     const totalOnline = accounts.filter((a) => a.accountType === 'ONLINE_GALA').reduce((s, a) => s + a.currentBalance, 0);
     const handleGalaAction = async (e) => {
         e.preventDefault();
+        if (submitting)
+            return;
+        setSubmitting(true);
         try {
             await api.post('/gala/action', {
                 ...galaForm,
@@ -91,14 +96,21 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
             });
             dispatch(addToast({ type: 'success', message: 'Gala ledger updated' }));
             setGalaModalOpen(false);
+            setGalaForm((prev) => ({ ...prev, amount: '', reason: '' }));
             loadData();
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setSubmitting(false);
+        }
     };
     const handleCreateExpense = async (e) => {
         e.preventDefault();
+        if (submitting)
+            return;
+        setSubmitting(true);
         try {
             await api.post('/gala/expenses', {
                 ...expForm,
@@ -115,8 +127,14 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setSubmitting(false);
+        }
     };
     const handleReverseExpense = async (id) => {
+        if (reversingId)
+            return;
+        setReversingId(id);
         try {
             await api.post(`/gala/expenses/${id}/reverse`);
             dispatch(addToast({ type: 'success', message: 'Expense reversed and Gala restored' }));
@@ -124,6 +142,9 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setReversingId(null);
         }
     };
     return (<div className="space-y-5">
@@ -133,7 +154,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => setTab('gala')} className={tab === 'gala' ? 'btn-primary' : 'btn-secondary'}>
             Gala Ledger ({transactions.length})
           </button>
@@ -142,7 +163,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
           </button>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => setGalaModalOpen(true)} className="btn-secondary">
             <Plus className="h-4 w-4"/> Gala Entry / Handover
           </button>
@@ -233,12 +254,12 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
 
           <div>
             <label className="label-text">Authorized Reason</label>
-            <input required value={galaForm.reason} onChange={(e) => setGalaForm({ ...galaForm, reason: e.target.value })} className="input-field" placeholder="e.g. Evening cash handover to bank"/>
+            <input required minLength={2} value={galaForm.reason} onChange={(e) => setGalaForm({ ...galaForm, reason: e.target.value })} className="input-field" placeholder="e.g. Evening cash handover to bank"/>
           </div>
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setGalaModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Submit Gala Entry</button>
+            <button type="submit" disabled={submitting} className="btn-primary">{submitting ? 'Saving...' : 'Submit Gala Entry'}</button>
           </div>
         </form>
       </Modal>
@@ -290,7 +311,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
 
           <div>
             <label className="label-text">Expense Title</label>
-            <input required value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className="input-field" placeholder="e.g. Diesel for Generator"/>
+            <input required minLength={2} value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} className="input-field" placeholder="e.g. Diesel for Generator"/>
           </div>
 
           <div>
@@ -305,7 +326,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setExpenseModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Save Expense</button>
+            <button type="submit" disabled={submitting} className="btn-primary">{submitting ? 'Saving...' : 'Save Expense'}</button>
           </div>
         </form>
       </Modal>

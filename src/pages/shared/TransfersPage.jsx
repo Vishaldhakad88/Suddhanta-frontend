@@ -1,4 +1,4 @@
-import { PackageCheck, Plus, Truck } from 'lucide-react';
+import { PackageCheck, Plus, Trash2, Truck } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
@@ -20,6 +20,7 @@ export function TransfersPage() {
     const [dispatchOpen, setDispatchOpen] = useState(false);
     const [receiveTarget, setReceiveTarget] = useState(null);
     const [receiveInputs, setReceiveInputs] = useState({});
+    const [submitting, setSubmitting] = useState(false);
     const getBlankTransferForm = () => ({
         fromPlantId: user?.plantId || '',
         toShopId: '',
@@ -64,6 +65,9 @@ export function TransfersPage() {
     }, [loadData]);
     const handleDispatch = async (e) => {
         e.preventDefault();
+        if (submitting)
+            return;
+        setSubmitting(true);
         try {
             await api.post('/inventory/transfers/dispatch', {
                 fromPlantId: form.fromPlantId || user?.plantId,
@@ -79,19 +83,33 @@ export function TransfersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setSubmitting(false);
+        }
     };
     const openReceiveModal = (tr) => {
         const map = {};
         tr.items.forEach((i) => {
-            map[i._id] = { received: i.sentQuantity, damaged: 0, shortage: 0 };
+            const alreadyHandled = (i.receivedQuantity || 0) + (i.damagedQuantity || 0) + (i.shortageQuantity || 0);
+            const remaining = Math.max(0, Number((i.sentQuantity - alreadyHandled).toFixed(4)));
+            map[i._id] = { received: remaining, damaged: 0, shortage: 0, remaining };
         });
         setReceiveInputs(map);
         setReceiveTarget(tr);
     };
     const handleReceive = async (e) => {
         e.preventDefault();
-        if (!receiveTarget)
+        if (!receiveTarget || submitting)
             return;
+        for (const i of receiveTarget.items) {
+            const inp = receiveInputs[i._id] || { received: 0, damaged: 0, shortage: 0, remaining: 0 };
+            const total = Number(inp.received || 0) + Number(inp.damaged || 0) + Number(inp.shortage || 0);
+            if (total > (inp.remaining ?? 0) + 1e-6) {
+                dispatch(addToast({ type: 'error', message: `${i.productId?.name || 'Item'}: Received + Damaged + Shortage cannot exceed remaining (${inp.remaining})` }));
+                return;
+            }
+        }
+        setSubmitting(true);
         try {
             await api.post(`/inventory/transfers/${receiveTarget._id}/receive`, {
                 items: receiveTarget.items.map((i) => ({
@@ -107,6 +125,9 @@ export function TransfersPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setSubmitting(false);
         }
     };
     return (<div className="space-y-5">
@@ -180,13 +201,13 @@ export function TransfersPage() {
               </button>
             </div>
             <div className="space-y-2">
-              {form.items.map((item, idx) => (<div key={idx} className="grid grid-cols-3 gap-2">
+              {form.items.map((item, idx) => (<div key={idx} className="flex items-center gap-2">
                   <select required value={item.productId} onChange={(e) => {
                 setForm((prev) => ({
                     ...prev,
                     items: prev.items.map((row, i) => i === idx ? { ...row, productId: e.target.value } : row),
                 }));
-            }} className="input-field col-span-2">
+            }} className="input-field flex-1">
                     <option value="">Select Product...</option>
                     {products.map((p) => (<option key={p._id} value={p._id}>{p.name} ({p.unit})</option>))}
                   </select>
@@ -195,7 +216,10 @@ export function TransfersPage() {
                     ...prev,
                     items: prev.items.map((row, i) => i === idx ? { ...row, quantity: e.target.value } : row),
                 }));
-            }} className="input-field" placeholder="Qty"/>
+            }} className="input-field w-24" placeholder="Qty"/>
+                  {form.items.length > 1 && (<button type="button" onClick={() => setForm((prev) => ({ ...prev, items: prev.items.filter((_, i) => i !== idx) }))} className="rounded p-1.5 text-red-500 hover:bg-red-50" title="Remove row">
+                      <Trash2 className="h-4 w-4"/>
+                    </button>)}
                 </div>))}
             </div>
           </div>
@@ -207,7 +231,7 @@ export function TransfersPage() {
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setDispatchOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Generate Challan & Dispatch</button>
+            <button type="submit" disabled={submitting} className="btn-primary">{submitting ? 'Dispatching...' : 'Generate Challan & Dispatch'}</button>
           </div>
         </form>
       </Modal>
@@ -215,37 +239,43 @@ export function TransfersPage() {
       {/* Receive Modal */}
       <Modal open={Boolean(receiveTarget)} onClose={() => setReceiveTarget(null)} title={`Receive Challan ${receiveTarget?.challanNumber || ''}`} maxWidth="max-w-xl">
         {receiveTarget && (<form onSubmit={handleReceive} className="space-y-4">
-            {receiveTarget.items.map((i) => (<div key={i._id} className="rounded-lg border border-[#E5E7EB] p-3">
+            {receiveTarget.items.map((i) => {
+                const rem = receiveInputs[i._id]?.remaining ?? Math.max(0, i.sentQuantity - (i.receivedQuantity || 0) - (i.damagedQuantity || 0) - (i.shortageQuantity || 0));
+                return (<div key={i._id} className="rounded-lg border border-[#E5E7EB] p-3">
                 <p className="font-semibold text-[#1F2937]">
-                  {i.productId?.name || 'Product'} <span className="text-xs text-[#64748B]">(Sent: {i.sentQuantity} {i.productId?.unit || ''})</span>
+                  {i.productId?.name || 'Product'}{' '}
+                  <span className="text-xs text-[#64748B]">
+                    (Sent: {i.sentQuantity} • Already Rcvd: {i.receivedQuantity || 0} • Remaining: <strong className="text-[#166534]">{rem}</strong> {i.productId?.unit || ''})
+                  </span>
                 </p>
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   <div>
-                    <label className="label-text">Received</label>
-                    <input type="number" step="any" min="0" max={i.sentQuantity} value={receiveInputs[i._id]?.received ?? i.sentQuantity} onChange={(e) => setReceiveInputs({
+                    <label className="label-text">Receive Now</label>
+                    <input type="number" step="any" min="0" max={rem} value={receiveInputs[i._id]?.received ?? rem} onChange={(e) => setReceiveInputs({
                     ...receiveInputs,
                     [i._id]: { ...receiveInputs[i._id], received: Number(e.target.value) },
                 })} className="input-field"/>
                   </div>
                   <div>
                     <label className="label-text">Damaged</label>
-                    <input type="number" step="any" min="0" value={receiveInputs[i._id]?.damaged ?? 0} onChange={(e) => setReceiveInputs({
+                    <input type="number" step="any" min="0" max={rem} value={receiveInputs[i._id]?.damaged ?? 0} onChange={(e) => setReceiveInputs({
                     ...receiveInputs,
                     [i._id]: { ...receiveInputs[i._id], damaged: Number(e.target.value) },
                 })} className="input-field"/>
                   </div>
                   <div>
                     <label className="label-text">Shortage</label>
-                    <input type="number" step="any" min="0" value={receiveInputs[i._id]?.shortage ?? 0} onChange={(e) => setReceiveInputs({
+                    <input type="number" step="any" min="0" max={rem} value={receiveInputs[i._id]?.shortage ?? 0} onChange={(e) => setReceiveInputs({
                     ...receiveInputs,
                     [i._id]: { ...receiveInputs[i._id], shortage: Number(e.target.value) },
                 })} className="input-field"/>
                   </div>
                 </div>
-              </div>))}
+              </div>);
+            })}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setReceiveTarget(null)} className="btn-secondary">Cancel</button>
-              <button type="submit" className="btn-primary">Confirm Receipt & Update Shop Stock</button>
+              <button type="submit" disabled={submitting} className="btn-primary">{submitting ? 'Confirming...' : 'Confirm Receipt & Update Shop Stock'}</button>
             </div>
           </form>)}
       </Modal>

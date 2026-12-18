@@ -3,13 +3,16 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { Provider } from 'react-redux';
 import App from './App';
-import { registerUnauthorizedHandler } from './services/api';
-import { clearAuthSession } from './store/authSlice';
+import { registerTokenRefreshedHandler, registerUnauthorizedHandler } from './services/api';
+import { clearAuthSession, setAccessToken } from './store/authSlice';
 import { store } from './store/store';
 import './styles/index.css';
 
 registerUnauthorizedHandler(() => {
   store.dispatch(clearAuthSession());
+});
+registerTokenRefreshedHandler((token) => {
+  store.dispatch(setAccessToken(token));
 });
 
 window.__sdInstallPrompt = null;
