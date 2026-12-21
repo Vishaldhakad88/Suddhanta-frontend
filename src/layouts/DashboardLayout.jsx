@@ -1,7 +1,9 @@
 import {
+  AlertCircle,
   ArrowLeft,
   Bell,
   BellRing,
+  Check,
   Download,
   Home,
   LayoutGrid,
@@ -9,17 +11,18 @@ import {
   MapPin,
   Menu,
   Search,
+  ShoppingBag,
   Store,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useSocket } from '../hooks/useSocket';
-import { api } from '../services/api';
+import { api, getApiErrorMessage } from '../services/api';
 import { exitLocationView, logoutUser } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import { addToast } from '../store/uiSlice';
-import { formatDateTime } from '../utils/format';
+import { formatDateTime, formatINR } from '../utils/format';
 import { enablePushNotifications, isPushSupported } from '../utils/pushNotifications';
 
 const TILE_GRADIENTS = [
@@ -34,11 +37,15 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
   const { user } = useAppSelector((s) => s.auth);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [launcherOpen, setLauncherOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [openOrdersCount, setOpenOrdersCount] = useState(0);
+  const [incomingOrder, setIncomingOrder] = useState(null);
+  const [acceptingIncoming, setAcceptingIncoming] = useState(false);
   const [moduleQuery, setModuleQuery] = useState('');
   const [canInstall, setCanInstall] = useState(() => Boolean(window.__sdInstallPrompt));
   const [pushEnabled, setPushEnabled] = useState(
@@ -105,7 +112,17 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
     }
   };
 
-  const loadNotifications = async () => {
+  const ordersRoute = useMemo(() => {
+    if (user?.role === 'SUPER_ADMIN') return '/admin/orders';
+    if (user?.role === 'PLANT_ADMIN' || user?.role === 'PLANT_STAFF') return '/plant/orders';
+    if (user?.role === 'SHOP_ADMIN' || user?.role === 'SHOP_STAFF') return '/shop/orders';
+    if (user?.role === 'DELIVERY_BOY') return '/delivery';
+    return '/';
+  }, [user?.role]);
+
+  const isLocationOrderViewer = ['PLANT_ADMIN', 'PLANT_STAFF', 'SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role);
+
+  const loadNotifications = useCallback(async () => {
     try {
       const res = await api.get('/notifications');
       setNotifications(res.data.data.notifications || []);
@@ -113,11 +130,75 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
     } catch {
       // ignore
     }
-  };
+  }, []);
+
+  const loadOpenPoolCount = useCallback(async () => {
+    if (!isLocationOrderViewer) return;
+    try {
+      const res = await api.get('/orders/shop?scope=open&limit=1');
+      setOpenOrdersCount(res.data.meta?.total ?? (res.data.data || []).length);
+    } catch {
+      // ignore
+    }
+  }, [isLocationOrderViewer]);
 
   useEffect(() => {
     loadNotifications();
-  }, []);
+    loadOpenPoolCount();
+  }, [loadNotifications, loadOpenPoolCount]);
+
+  useEffect(() => {
+    const onOrderUpdate = () => {
+      loadNotifications();
+      loadOpenPoolCount();
+    };
+    const onNewOrder = (event) => {
+      if (isLocationOrderViewer && event?.detail?.orderId) {
+        setIncomingOrder(event.detail);
+      }
+      loadNotifications();
+      loadOpenPoolCount();
+    };
+    const onOrderClaimed = (event) => {
+      const claimedId = event?.detail?.orderId;
+      if (claimedId) {
+        setIncomingOrder((prev) => (prev && String(prev.orderId) === String(claimedId) ? null : prev));
+      }
+      loadOpenPoolCount();
+    };
+    window.addEventListener('suddhanta:order-updated', onOrderUpdate);
+    window.addEventListener('suddhanta:new-online-order', onNewOrder);
+    window.addEventListener('suddhanta:order-claimed', onOrderClaimed);
+    return () => {
+      window.removeEventListener('suddhanta:order-updated', onOrderUpdate);
+      window.removeEventListener('suddhanta:new-online-order', onNewOrder);
+      window.removeEventListener('suddhanta:order-claimed', onOrderClaimed);
+    };
+  }, [isLocationOrderViewer, loadNotifications, loadOpenPoolCount]);
+
+  const handleAcceptIncomingOrder = async () => {
+    if (!incomingOrder?.orderId || acceptingIncoming) return;
+    setAcceptingIncoming(true);
+    try {
+      await api.post(`/orders/${incomingOrder.orderId}/respond`, { action: 'ACCEPT' });
+      dispatch(addToast({ type: 'success', message: `Order ${incomingOrder.orderNumber} accepted & stock reserved!` }));
+      setIncomingOrder(null);
+      loadOpenPoolCount();
+      window.dispatchEvent(new CustomEvent('suddhanta:order-updated'));
+      navigate(ordersRoute);
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setAcceptingIncoming(false);
+    }
+  };
+
+  const handleNotificationClick = (notif) => {
+    setNotifOpen(false);
+    if (notif?.referenceType === 'ORDER' || notif?.type === 'ORDER') {
+      navigate(ordersRoute);
+    }
+  };
 
   const handleLogout = async () => {
     await dispatch(logoutUser());
@@ -319,11 +400,16 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
                       <p className="p-4 text-center text-xs text-[#64748B]">No notifications yet</p>
                     ) : (
                       notifications.map((n) => (
-                        <div key={n._id} className={`p-3 text-xs ${n.isRead ? 'bg-white' : 'bg-[#F0FDF4]'}`}>
+                        <button
+                          key={n._id}
+                          type="button"
+                          onClick={() => handleNotificationClick(n)}
+                          className={`block w-full p-3 text-left text-xs transition hover:bg-emerald-50/70 ${n.isRead ? 'bg-white' : 'bg-[#F0FDF4]'}`}
+                        >
                           <p className="font-semibold text-[#1F2937]">{n.title}</p>
                           <p className="mt-0.5 text-[#64748B]">{n.message}</p>
                           <p className="mt-1 text-[10px] text-slate-400">{formatDateTime(n.createdAt)}</p>
-                        </div>
+                        </button>
                       ))
                     )}
                   </div>
@@ -469,11 +555,16 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
                 <p className="p-5 text-center text-xs text-[#64748B]">No notifications yet</p>
               ) : (
                 notifications.map((n) => (
-                  <div key={n._id} className={`p-3 text-xs ${n.isRead ? 'bg-white' : 'bg-[#F0FDF4]'}`}>
+                  <button
+                    key={n._id}
+                    type="button"
+                    onClick={() => handleNotificationClick(n)}
+                    className={`block w-full p-3 text-left text-xs transition hover:bg-emerald-50/70 ${n.isRead ? 'bg-white' : 'bg-[#F0FDF4]'}`}
+                  >
                     <p className="font-bold text-[#1F2937]">{n.title}</p>
                     <p className="mt-0.5 text-[#64748B]">{n.message}</p>
                     <p className="mt-1 text-[10px] text-slate-400">{formatDateTime(n.createdAt)}</p>
-                  </div>
+                  </button>
                 ))
               )}
             </div>
@@ -515,7 +606,85 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
           </div>
         </div>
 
-        <main className="flex-1 p-3 pb-24 sm:p-6 lg:pb-6">{children}</main>
+        <main className="flex-1 p-3 pb-24 sm:p-6 lg:pb-6">
+          {isLocationOrderViewer && openOrdersCount > 0 && location.pathname !== ordersRoute && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 shadow-sm">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertCircle className="h-4 w-4 shrink-0 text-amber-700" />
+                <span>
+                  {openOrdersCount} New Online Order{openOrdersCount > 1 ? 's' : ''} available in the Open Pool — accept now to fulfill!
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate(ordersRoute)}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#14532D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#166534]"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                Open Online Orders
+              </button>
+            </div>
+          )}
+          {children}
+        </main>
+
+        {/* Live Incoming Online Order Popup (Shop & Plant Panels) */}
+        {incomingOrder && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]">
+            <div className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                    <ShoppingBag className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-700">New Online Order</p>
+                    <h3 className="font-mono text-lg font-extrabold text-[#14532D]">{incomingOrder.orderNumber}</h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIncomingOrder(null)}
+                  className="rounded-lg p-1 text-[#64748B] hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-4 space-y-1 rounded-xl bg-[#FFFDF5] p-3 text-sm border border-[#E5E7EB]">
+                <p>
+                  Order Amount: <strong className="text-[#14532D]">{formatINR(incomingOrder.totalAmount)}</strong>
+                </p>
+                <p className="text-xs text-[#64748B]">
+                  Type: <strong>{incomingOrder.fulfillmentType}</strong>
+                </p>
+                <p className="text-xs text-[#64748B]">
+                  The first Plant or Shop to accept will reserve stock; order status remains visible on all other panels.
+                </p>
+              </div>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIncomingOrder(null);
+                    navigate(ordersRoute);
+                  }}
+                  className="btn-secondary text-xs"
+                >
+                  Open Orders Page
+                </button>
+                <button
+                  type="button"
+                  disabled={acceptingIncoming}
+                  onClick={handleAcceptIncomingOrder}
+                  className="btn-primary text-xs"
+                >
+                  <Check className="h-4 w-4" />
+                  {acceptingIncoming ? 'Accepting...' : 'Accept Order Now'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Mobile "All Modules" App Launcher Sheet */}
@@ -537,7 +706,7 @@ export function DashboardLayout({ title, subtitle, navItems, children }) {
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">
-              {navItems.map((item, idx) => (
+              {visibleNavItems.map((item, idx) => (
                 <NavLink
                   key={item.to}
                   to={item.to}

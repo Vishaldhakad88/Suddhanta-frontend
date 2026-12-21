@@ -30,6 +30,7 @@ export function CustomerAccountPage() {
     const [trackOrderDetail, setTrackOrderDetail] = useState(null);
     const [utrInput, setUtrInput] = useState('');
     const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+    const [busy, setBusy] = useState(false);
     const loadAccount = useCallback(async () => {
         setLoading(true);
         try {
@@ -86,6 +87,9 @@ export function CustomerAccountPage() {
         dispatch(addToast({ type: 'success', message: 'Items added to your cart!' }));
     };
     const handleCancelOrder = async (orderId) => {
+        if (busy)
+            return;
+        setBusy(true);
         try {
             await api.post(`/orders/${orderId}/cancel`, { reason: 'Cancelled by customer' });
             dispatch(addToast({ type: 'success', message: 'Order cancelled' }));
@@ -95,9 +99,19 @@ export function CustomerAccountPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusy(false);
+        }
     };
     const handleAddAddress = async (e) => {
         e.preventDefault();
+        if (busy)
+            return;
+        if (addrForm.phone && addrForm.phone.replace(/\D/g, '').length < 10) {
+            dispatch(addToast({ type: 'error', message: 'Please enter a valid 10+ digit mobile number' }));
+            return;
+        }
+        setBusy(true);
         try {
             await api.post('/customers/me/addresses', addrForm);
             dispatch(addToast({ type: 'success', message: 'Address saved' }));
@@ -106,6 +120,9 @@ export function CustomerAccountPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setBusy(false);
         }
     };
     const handleChangePassword = async (e) => {
@@ -243,10 +260,17 @@ export function CustomerAccountPage() {
               <span>Payment: <StatusBadge status={trackOrderDetail.order.paymentStatus}/></span>
             </div>
 
-            {trackOrderDetail.order.assignedShopId && (<div className="rounded-lg border border-[#E5E7EB] p-3 text-xs">
-                <p className="font-bold text-[#14532D]">Assigned Retail Shop</p>
-                <p>{trackOrderDetail.order.assignedShopId.name} • {trackOrderDetail.order.assignedShopId.phone}</p>
-                <p className="text-[#64748B]">{trackOrderDetail.order.assignedShopId.address}</p>
+            {(trackOrderDetail.order.assignedShopId || trackOrderDetail.order.assignedPlantId) && (<div className="rounded-lg border border-[#E5E7EB] p-3 text-xs">
+                <p className="font-bold text-[#14532D]">
+                  {trackOrderDetail.order.assignedPlantId ? 'Assigned Dairy Plant' : 'Assigned Retail Shop'}
+                </p>
+                <p>
+                  {(trackOrderDetail.order.assignedPlantId || trackOrderDetail.order.assignedShopId).name} •{' '}
+                  {(trackOrderDetail.order.assignedPlantId || trackOrderDetail.order.assignedShopId).phone}
+                </p>
+                <p className="text-[#64748B]">
+                  {(trackOrderDetail.order.assignedPlantId || trackOrderDetail.order.assignedShopId).address}
+                </p>
               </div>)}
 
             {/* If UPI pending/rejected and order is active, allow submitting UTR */}

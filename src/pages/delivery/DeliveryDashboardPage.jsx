@@ -31,6 +31,11 @@ export function DeliveryDashboardPage() {
     }, [dispatch]);
     useEffect(() => {
         loadDeliveries();
+        const onOrderEvent = () => {
+            loadDeliveries();
+        };
+        window.addEventListener('suddhanta:order-updated', onOrderEvent);
+        return () => window.removeEventListener('suddhanta:order-updated', onOrderEvent);
     }, [loadDeliveries]);
     const updateStatus = async (assignmentId, status, extra) => {
         if (submitting)
@@ -95,7 +100,9 @@ export function DeliveryDashboardPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-mono text-base font-bold text-[#14532D]">{d.orderId?.orderNumber}</p>
-                  <p className="text-xs text-[#64748B]">{formatDateTime(d.createdAt)}</p>
+                  <p className="text-xs text-[#64748B]">
+                    {formatDateTime(d.createdAt)} • Pickup: {d.plantId?.name ? `Plant - ${d.plantId.name}` : d.shopId?.name ? `Shop - ${d.shopId.name}` : 'Location'}
+                  </p>
                 </div>
                 <StatusBadge status={d.status}/>
               </div>
@@ -133,7 +140,7 @@ export function DeliveryDashboardPage() {
                   <CheckCircle2 className="h-5 w-5"/> Accept Delivery
                 </button>)}
               {d.status === 'ACCEPTED' && (<button disabled={submitting} onClick={() => updateStatus(d._id, 'PICKED_UP')} className="btn-primary w-full py-3 text-base">
-                  <Package className="h-5 w-5"/> Mark Picked Up from Shop
+                  <Package className="h-5 w-5"/> Mark Picked Up from {d.plantId ? 'Plant' : 'Shop'}
                 </button>)}
               {d.status === 'PICKED_UP' && (<button disabled={submitting} onClick={() => updateStatus(d._id, 'OUT_FOR_DELIVERY')} className="btn-primary w-full py-3 text-base">
                   <Truck className="h-5 w-5"/> Start Out For Delivery
@@ -162,7 +169,7 @@ export function DeliveryDashboardPage() {
             <label className="label-text">Customer Delivery OTP</label>
             <input required minLength={4} value={deliveryOtp} onChange={(e) => setDeliveryOtp(e.target.value)} className="input-field font-mono text-lg tracking-widest" placeholder="Enter 6-digit OTP"/>
             <p className="mt-1 text-[11px] text-[#64748B]">
-              Customer ko unke Website → My Account → My Orders me dikhne wala 6-digit Delivery OTP pooch kar dalein.
+              Ask the customer for the 6-digit Delivery OTP shown in their Website → My Account → My Orders.
             </p>
           </div>
           {otpTarget?.orderId?.paymentMethod === 'COD' && (<div>

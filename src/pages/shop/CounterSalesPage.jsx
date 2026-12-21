@@ -102,7 +102,7 @@ export function CounterSalesPage() {
             },
             { key: 'mode', header: 'Mode', render: (s) => <StatusBadge status={s.paymentMethod}/> },
             { key: 'total', header: 'Total', render: (s) => <span className="font-bold">{formatINR(s.totalAmount)}</span> },
-            { key: 'paid', header: 'Paid / Udhar', render: (s) => `${formatINR(s.paidAmount)} / ${formatINR(s.creditAmount)}` },
+            { key: 'paid', header: 'Paid / Credit', render: (s) => `${formatINR(s.paidAmount)} / ${formatINR(s.creditAmount)}` },
             { key: 'status', header: 'Status', render: (s) => <StatusBadge status={s.status}/> },
             {
                 key: 'act',

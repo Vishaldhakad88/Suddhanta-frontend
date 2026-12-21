@@ -1,4 +1,4 @@
-import { ShieldCheck, Store } from 'lucide-react';
+import { Building2, ShieldCheck, Store } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
@@ -14,21 +14,25 @@ export function AdminOrdersPage() {
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [shops, setShops] = useState([]);
+    const [plants, setPlants] = useState([]);
     const [verifications, setVerifications] = useState([]);
     const [loading, setLoading] = useState(true);
     const [assignTarget, setAssignTarget] = useState(null);
+    const [assignType, setAssignType] = useState('SHOP');
     const [selectedShopId, setSelectedShopId] = useState('');
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
-            const [ordRes, shopRes, verRes] = await Promise.all([
+            const [ordRes, shopRes, plantRes, verRes] = await Promise.all([
                 api.get(`/orders/admin?page=${page}&limit=20${filterMode === 'unassigned' ? '&unassigned=true' : ''}`),
                 api.get('/admin/shops?activeOnly=true'),
+                api.get('/admin/plants?activeOnly=true'),
                 api.get('/orders/verifications/list'),
             ]);
             setOrders(ordRes.data.data || []);
             setTotalPages(ordRes.data.meta?.totalPages || 1);
             setShops(shopRes.data.data || []);
+            setPlants(plantRes.data.data || []);
             setVerifications(verRes.data.data || []);
         }
         catch (err) {
@@ -41,13 +45,21 @@ export function AdminOrdersPage() {
     useEffect(() => {
         loadData();
     }, [loadData]);
+    useEffect(() => {
+        const onOrderEvent = () => loadData();
+        window.addEventListener('suddhanta:order-updated', onOrderEvent);
+        return () => window.removeEventListener('suddhanta:order-updated', onOrderEvent);
+    }, [loadData]);
     const handleAssignShop = async (e) => {
         e.preventDefault();
         if (!assignTarget || !selectedShopId)
             return;
         try {
-            await api.post(`/orders/${assignTarget._id}/assign-shop`, { shopId: selectedShopId });
-            dispatch(addToast({ type: 'success', message: `Order ${assignTarget.orderNumber} assigned to Shop!` }));
+            const payload = assignType === 'PLANT'
+                ? { locationType: 'PLANT', plantId: selectedShopId }
+                : { locationType: 'SHOP', shopId: selectedShopId };
+            await api.post(`/orders/${assignTarget._id}/assign-shop`, payload);
+            dispatch(addToast({ type: 'success', message: `Order ${assignTarget.orderNumber} assigned to ${assignType === 'PLANT' ? 'Plant' : 'Shop'}!` }));
             setAssignTarget(null);
             setSelectedShopId('');
             loadData();
@@ -69,9 +81,9 @@ export function AdminOrdersPage() {
     return (<div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#1F2937]">Central Online Order Queue & Manual Assignment</h2>
+          <h2 className="text-lg font-bold text-[#1F2937]">Central Online Order Queue & Location Assignment</h2>
           <p className="text-xs text-[#64748B]">
-            Online orders always land here first—manually assign a Shop to fulfill each order.
+            New orders broadcast live to all Plants & Shops for direct acceptance, or can be manually assigned here.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -129,11 +141,16 @@ export function AdminOrdersPage() {
                 },
                 {
                     key: 'shop',
-                    header: 'Assigned Shop',
+                    header: 'Accepted / Assigned To',
                     render: (o) => {
                         const shop = typeof o.assignedShopId === 'object' ? o.assignedShopId : null;
+                        const plant = typeof o.assignedPlantId === 'object' ? o.assignedPlantId : null;
+                        const owner = plant || shop;
                         return (<div className="text-xs">
-                    <p className="font-semibold">{shop?.name || 'Unassigned'}</p>
+                    {owner ? (<p className="inline-flex items-center gap-1 font-semibold text-[#14532D]">
+                        {plant ? <Building2 className="h-3.5 w-3.5"/> : <Store className="h-3.5 w-3.5"/>}
+                        <span>{plant ? 'Plant: ' : 'Shop: '}{owner.name}</span>
+                      </p>) : (<p className="font-semibold text-amber-700">Open (Plant/Shop Pool)</p>)}
                     {o.assignmentHistory && o.assignmentHistory.some((a) => a.status === 'REJECTED') && (<p className="mt-0.5 text-red-600">
                         Prev rejected: {o.assignmentHistory.find((a) => a.status === 'REJECTED')?.rejectionReason}
                       </p>)}
@@ -146,10 +163,11 @@ export function AdminOrdersPage() {
                     header: 'Assignment',
                     render: (o) => ['PLACED', 'REJECTED', 'ASSIGNED'].includes(o.orderStatus) ? (<button onClick={() => {
                             setAssignTarget(o);
+                            setAssignType('SHOP');
                             setSelectedShopId('');
                         }} className="btn-primary px-2.5 py-1.5 text-xs">
-                    <Store className="h-3.5 w-3.5"/> Assign Shop
-                  </button>) : (<span className="text-xs text-[#64748B]">In Progress</span>),
+                    <Store className="h-3.5 w-3.5"/> Assign Location
+                  </button>) : (<span className="text-xs text-[#64748B]">Accepted / In Progress</span>),
                 },
             ]}/>) : (<DataTable loading={loading} data={verifications} columns={[
                 { key: 'ord', header: 'Order #', render: (v) => <span className="font-mono font-bold">{v.orderId?.orderNumber || '-'}</span> },
@@ -184,20 +202,28 @@ export function AdminOrdersPage() {
                 },
             ]}/>)}
 
-      <Modal open={Boolean(assignTarget)} onClose={() => setAssignTarget(null)} title={`Manually Assign Shop — ${assignTarget?.orderNumber || ''}`}>
+      <Modal open={Boolean(assignTarget)} onClose={() => setAssignTarget(null)} title={`Manually Assign Location — ${assignTarget?.orderNumber || ''}`}>
         <form onSubmit={handleAssignShop} className="space-y-4">
           <div className="rounded-lg bg-[#FFFDF5] p-3 text-xs text-[#64748B]">
             <p>Order Amount: <strong className="text-[#1F2937]">{formatINR(assignTarget?.totalAmount)}</strong></p>
             <p>Type: <strong className="text-[#1F2937]">{assignTarget?.fulfillmentType}</strong></p>
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => { setAssignType('SHOP'); setSelectedShopId(''); }} className={assignType === 'SHOP' ? 'btn-primary py-2 text-xs' : 'btn-secondary py-2 text-xs'}>
+              <Store className="h-3.5 w-3.5"/> Retail Shop
+            </button>
+            <button type="button" onClick={() => { setAssignType('PLANT'); setSelectedShopId(''); }} className={assignType === 'PLANT' ? 'btn-primary py-2 text-xs' : 'btn-secondary py-2 text-xs'}>
+              <Building2 className="h-3.5 w-3.5"/> Dairy Plant
+            </button>
+          </div>
           <div>
-            <label className="label-text">Select Retail Shop</label>
+            <label className="label-text">{assignType === 'PLANT' ? 'Select Dairy Plant' : 'Select Retail Shop'}</label>
             <select required value={selectedShopId} onChange={(e) => setSelectedShopId(e.target.value)} className="input-field">
-              <option value="">Choose Shop...</option>
-              {shops
-            .filter((s) => s.isActive)
-            .map((s) => (<option key={s._id} value={s._id}>
-                    {s.name} ({s.code}) — {s.city}
+              <option value="">{assignType === 'PLANT' ? 'Choose Plant...' : 'Choose Shop...'}</option>
+              {(assignType === 'PLANT' ? plants : shops)
+            .filter((loc) => loc.isActive)
+            .map((loc) => (<option key={loc._id} value={loc._id}>
+                    {loc.name} ({loc.code}) — {loc.city}
                   </option>))}
             </select>
           </div>

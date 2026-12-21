@@ -51,18 +51,18 @@ export function buildWhatsAppLedgerUrl(params) {
         ? recentEntries.map((e) => {
             const dt = formatDate(e.createdAt);
             const amtLabel = e.debitAmount > 0
-                ? `+Udhar ₹${Number(e.debitAmount).toFixed(2)}`
+                ? `+Credit ₹${Number(e.debitAmount).toFixed(2)}`
                 : `-Jama ₹${Number(e.creditAmount || 0).toFixed(2)}`;
             const notePart = e.note ? ` (${e.note})` : '';
             const bal = Number(e.balanceAfter || 0);
             const balLabel = bal < 0 ? `₹${Math.abs(bal).toFixed(2)} Adv` : bal > 0 ? `₹${bal.toFixed(2)} Due` : '₹0';
             return `• ${dt}: ${amtLabel}${notePart} | Bal: ${balLabel}`;
         })
-        : ['• Koi purani entry nahi hai.'];
+        : ['• No previous ledger entries found.'];
     const netBal = Number(params.outstanding || 0);
     const balanceHeaderLine = netBal < 0
         ? `*Baaki Advance (Pre-Paid): ₹${Math.abs(netBal).toFixed(2)}*`
-        : `*Baaki Udhar (Due): ₹${netBal.toFixed(2)}*`;
+        : `*Net Payable (Due): ₹${netBal.toFixed(2)}*`;
     const closingLine = netBal < 0
         ? `Aapka ₹${Math.abs(netBal).toFixed(2)} advance jama hai. Dhanyawad!`
         : netBal > 0

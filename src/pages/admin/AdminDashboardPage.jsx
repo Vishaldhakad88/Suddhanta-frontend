@@ -67,7 +67,7 @@ export function AdminDashboardPage() {
         <StatCard to="/admin/reports" title="Today's Total Sales" value={formatINR(kpis.todaysTotalSales)} icon={<TrendingUp className="h-5 w-5"/>}/>
         <StatCard to="/admin/sales" title="Counter Sales (Today)" value={formatINR(kpis.counterSales)} icon={<ShoppingBag className="h-5 w-5"/>}/>
         <StatCard to="/admin/orders" title="Online Sales (Today)" value={formatINR(kpis.onlineSales)} icon={<Package className="h-5 w-5"/>}/>
-        <StatCard to="/admin/customers" title="Outstanding Udhar" value={formatINR(kpis.outstandingCustomerBalance)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
+        <StatCard to="/admin/customers" title="Outstanding Credit" value={formatINR(kpis.outstandingCustomerBalance)} icon={<IndianRupee className="h-5 w-5"/>} accent="red"/>
 
         <StatCard to="/admin/gala" title="Total Cash Gala" value={formatINR(kpis.cashCollection)} icon={<Banknote className="h-5 w-5"/>}/>
         <StatCard to="/admin/gala" title="Total Online Gala" value={formatINR(kpis.onlineCollection)} icon={<Landmark className="h-5 w-5"/>} accent="amber"/>

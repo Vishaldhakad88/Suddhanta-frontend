@@ -59,6 +59,11 @@ export function AdminLocationsPage() {
     }, [loadLocations]);
     const handleCreatePlant = async (e) => {
         e.preventDefault();
+        if (plantForm.phone.replace(/\D/g, '').length < 10) {
+            dispatch(addToast({ type: 'error', message: 'Please enter a valid 10+ digit plant phone number' }));
+            return;
+        }
+        setSwitchingId('creating-plant');
         try {
             await api.post('/admin/plants', {
                 ...plantForm,
@@ -72,9 +77,17 @@ export function AdminLocationsPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setSwitchingId('');
+        }
     };
     const handleCreateShop = async (e) => {
         e.preventDefault();
+        if (shopForm.phone.replace(/\D/g, '').length < 10) {
+            dispatch(addToast({ type: 'error', message: 'Please enter a valid 10+ digit shop phone number' }));
+            return;
+        }
+        setSwitchingId('creating-shop');
         try {
             await api.post('/admin/shops', {
                 ...shopForm,
@@ -87,6 +100,9 @@ export function AdminLocationsPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setSwitchingId('');
         }
     };
     const handleDirectLogin = async (locationType, item) => {
@@ -254,7 +270,9 @@ export function AdminLocationsPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPlantOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Create Plant</button>
+            <button type="submit" disabled={switchingId === 'creating-plant'} className="btn-primary disabled:opacity-50">
+              {switchingId === 'creating-plant' ? 'Creating...' : 'Create Plant'}
+            </button>
           </div>
         </form>
       </Modal>
@@ -301,7 +319,9 @@ export function AdminLocationsPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShopOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Create Shop</button>
+            <button type="submit" disabled={switchingId === 'creating-shop'} className="btn-primary disabled:opacity-50">
+              {switchingId === 'creating-shop' ? 'Creating...' : 'Create Shop'}
+            </button>
           </div>
         </form>
       </Modal>

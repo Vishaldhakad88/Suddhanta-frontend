@@ -9,6 +9,7 @@ import { addToast } from '../../store/uiSlice';
 import { formatDate, formatDateTime, formatINR } from '../../utils/format';
 export function InventoryPage() {
     const { user } = useAppSelector((s) => s.auth);
+    const isShopUser = ['SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
     const dispatch = useAppDispatch();
     const [tab, setTab] = useState('stock');
     const [inventory, setInventory] = useState([]);
@@ -27,7 +28,7 @@ export function InventoryPage() {
     const [adjustOpen, setAdjustOpen] = useState(false);
     // Adjustment Form State
     const [adjForm, setAdjForm] = useState({
-        locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
+        locationType: user?.role?.startsWith('SHOP') ? 'SHOP' : 'PLANT',
         plantId: user?.plantId || '',
         shopId: user?.shopId || '',
         productId: '',
@@ -68,11 +69,15 @@ export function InventoryPage() {
     }, [loadData]);
     const handleAdjust = async (e) => {
         e.preventDefault();
+        const isShopRole = ['SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
+        const isPlantRole = ['PLANT_ADMIN', 'PLANT_STAFF'].includes(user?.role || '');
+        const locType = isShopRole ? 'SHOP' : isPlantRole ? 'PLANT' : adjForm.locationType;
         try {
             await api.post('/inventory/adjust', {
                 ...adjForm,
-                plantId: adjForm.locationType === 'PLANT' ? adjForm.plantId || user?.plantId : null,
-                shopId: adjForm.locationType === 'SHOP' ? adjForm.shopId || user?.shopId : null,
+                locationType: locType,
+                plantId: locType === 'PLANT' ? adjForm.plantId || user?.plantId || null : null,
+                shopId: locType === 'SHOP' ? adjForm.shopId || user?.shopId || null : null,
                 quantity: Number(adjForm.quantity),
             });
             dispatch(addToast({ type: 'success', message: 'Stock adjusted successfully' }));
@@ -156,7 +161,7 @@ export function InventoryPage() {
                   {Math.max(0, r.quantityOnHand - r.quantityReserved)} {r.productId?.unit || ''}
                 </span>),
                 },
-                { key: 'cost', header: 'Unit Cost', render: (r) => formatINR(r.costPrice) },
+                ...(!isShopUser ? [{ key: 'cost', header: 'Unit Cost', render: (r) => formatINR(r.costPrice) }] : []),
             ]}/>)}
 
       {tab === 'movements' && (<DataTable loading={loading} data={movements} page={movPage} totalPages={movTotalPages} onPageChange={setMovPage} columns={[

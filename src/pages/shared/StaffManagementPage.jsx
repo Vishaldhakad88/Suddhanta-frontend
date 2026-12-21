@@ -632,8 +632,7 @@ export function StaffManagementPage() {
                 </button>
               </div>
               <p className="mt-1 text-[11px] text-[#64748B]">
-                Security ke liye purane passwords encrypted rehte hain; aap yahan manual naya
-                password type karke change kar sakte hain.
+                For security, existing passwords remain encrypted; you can type and save a new password manually here.
               </p>
             </div>
 
@@ -659,7 +658,7 @@ export function StaffManagementPage() {
           <div className="space-y-4">
             <div className="flex items-center gap-2 rounded-lg bg-[#F0FDF4] p-3 text-xs font-semibold text-[#14532D]">
               <UserCheck className="h-4 w-4 text-[#166534]" />
-              <span>Copy ya WhatsApp karke staff ko yeh login details bhej sakte hain.</span>
+              <span>Copy or share these login credentials with your staff via WhatsApp.</span>
             </div>
 
             <div className="space-y-2 rounded-xl border border-[#E5E7EB] bg-[#FFFDF5] p-4 text-sm">

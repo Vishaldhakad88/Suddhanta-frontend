@@ -19,8 +19,9 @@ export function PurchasesPage() {
     const [shops, setShops] = useState([]);
     const [loading, setLoading] = useState(true);
     const [modalOpen, setModalOpen] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
     const getInitialPurchaseForm = () => ({
-        locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
+        locationType: user?.role?.startsWith('SHOP') ? 'SHOP' : 'PLANT',
         plantId: user?.plantId || '',
         shopId: user?.shopId || '',
         supplierId: '',
@@ -68,8 +69,12 @@ export function PurchasesPage() {
     }, [loadData]);
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (submitting)
+            return;
+        setSubmitting(true);
         try {
             await api.post('/plant/purchases', {
+                idempotencyKey: `pur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 locationType: form.locationType,
                 plantId: form.locationType === 'PLANT' ? form.plantId || user?.plantId : null,
                 shopId: form.locationType === 'SHOP' ? form.shopId || user?.shopId : null,
@@ -92,6 +97,9 @@ export function PurchasesPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setSubmitting(false);
         }
     };
     return (<div className="space-y-5">
@@ -193,7 +201,7 @@ export function PurchasesPage() {
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Save Purchase</button>
+            <button type="submit" disabled={submitting} className="btn-primary disabled:opacity-50">{submitting ? 'Saving...' : 'Save Purchase'}</button>
           </div>
         </form>
       </Modal>

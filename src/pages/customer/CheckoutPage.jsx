@@ -86,7 +86,7 @@ export function CheckoutPage() {
             <div>
               <h2 className="text-xl font-bold">Order Placed: {placedOrder.order.orderNumber}</h2>
               <p className="text-xs text-[#64748B]">
-                Your order is queued for Super Admin shop assignment and fulfillment.
+                Your order is live in the fulfillment queue for an active plant or shop to accept.
               </p>
             </div>
           </div>

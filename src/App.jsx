@@ -61,9 +61,13 @@ const ADMIN_NAV = [
 ];
 const PLANT_NAV = [
     { to: '/plant', label: 'Plant Dashboard', icon: <LayoutDashboard className="h-4 w-4"/>, end: true },
+    { to: '/plant/pos', label: 'POS Counter Sale', icon: <ShoppingBag className="h-4 w-4"/> },
+    { to: '/plant/sales', label: 'Counter Sales', icon: <Receipt className="h-4 w-4"/> },
+    { to: '/plant/orders', label: 'Online Orders & Pickup', icon: <ClipboardList className="h-4 w-4"/> },
     { to: '/plant/milk', label: 'Milk Procurement', icon: <Droplets className="h-4 w-4"/> },
     { to: '/plant/production', label: 'Production Batches', icon: <Factory className="h-4 w-4"/> },
     { to: '/plant/inventory', label: 'Finished Inventory', icon: <Package className="h-4 w-4"/> },
+    { to: '/plant/customers', label: 'Customer Ledger', icon: <BookOpen className="h-4 w-4"/> },
     { to: '/plant/purchases', label: 'Purchases', icon: <ShoppingCart className="h-4 w-4"/> },
     { to: '/plant/transfers', label: 'Dispatch to Shops', icon: <Truck className="h-4 w-4"/> },
     { to: '/plant/gala', label: 'Plant Gala Ledger', icon: <Wallet className="h-4 w-4"/> },
@@ -178,7 +182,7 @@ export function App() {
               </DashboardLayout>
             </ProtectedRoute>}/>
         <Route path="/admin/customers" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
-              <DashboardLayout title="Customer Ledger & Udhar" navItems={ADMIN_NAV}>
+              <DashboardLayout title="Customer Ledger & Credit" navItems={ADMIN_NAV}>
                 <CustomerLedgerPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
@@ -217,6 +221,26 @@ export function App() {
         <Route path="/plant" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
               <DashboardLayout title="Plant Operations Dashboard" navItems={PLANT_NAV}>
                 <PlantDashboardPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/plant/pos" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
+              <DashboardLayout title="Plant POS Counter Billing" subtitle="Sell directly to walk-in & credit customers from plant stock" navItems={PLANT_NAV}>
+                <PosBillingPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/plant/sales" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
+              <DashboardLayout title="Plant Counter Sales & Invoices" navItems={PLANT_NAV}>
+                <CounterSalesPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/plant/customers" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
+              <DashboardLayout title="Plant Customer Monthly Ledger" navItems={PLANT_NAV}>
+                <CustomerLedgerPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/plant/orders" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
+              <DashboardLayout title="Online Orders, Pickup & UPI Verification" navItems={PLANT_NAV}>
+                <ShopOrdersPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
         <Route path="/plant/milk" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>

@@ -32,7 +32,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
     const [submitting, setSubmitting] = useState(false);
     const [reversingId, setReversingId] = useState(null);
     const [galaForm, setGalaForm] = useState({
-        locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
+        locationType: user?.role?.startsWith('SHOP') ? 'SHOP' : 'PLANT',
         plantId: user?.plantId || '',
         shopId: user?.shopId || '',
         accountType: 'CASH_GALA',
@@ -41,7 +41,7 @@ export function GalaAndExpensesPage({ initialTab = 'gala' }) {
         reason: '',
     });
     const [expForm, setExpForm] = useState({
-        locationType: user?.role.startsWith('SHOP') ? 'SHOP' : 'PLANT',
+        locationType: user?.role?.startsWith('SHOP') ? 'SHOP' : 'PLANT',
         plantId: user?.plantId || '',
         shopId: user?.shopId || '',
         category: 'Utilities',

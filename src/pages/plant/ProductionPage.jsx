@@ -15,6 +15,7 @@ export function ProductionPage() {
 
   const isShopUser = ['SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
   const isPlantUser = ['PLANT_ADMIN', 'PLANT_STAFF'].includes(user?.role || '');
+  const isPlantStaff = user?.role === 'PLANT_STAFF';
 
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
@@ -196,11 +197,11 @@ export function ProductionPage() {
     e.preventDefault();
     if (submitting) return;
     if (isTankEmpty) {
-      dispatch(addToast({ type: 'error', message: 'Tank me abhi doodh available nahi hai (0 L)! Pehle farmer milk entry karein.' }));
+      dispatch(addToast({ type: 'error', message: 'No milk available in the tank (0 L)! Please record farmer milk procurement first.' }));
       return;
     }
     if (isInsufficientMilk) {
-      dispatch(addToast({ type: 'error', message: `Tank me itna doodh nahi hai! Available: ${milkTankLitres} L, Aapne daala: ${form.inputMilkLitres} L.` }));
+      dispatch(addToast({ type: 'error', message: `Insufficient milk in tank! Available: ${milkTankLitres} L, Entered: ${form.inputMilkLitres} L.` }));
       return;
     }
     setSubmitting(true);
@@ -220,7 +221,12 @@ export function ProductionPage() {
         productionCost: liveCalc.totalCost,
         notes: form.notes,
       });
-      dispatch(addToast({ type: 'success', message: 'Production batch recorded: milk deducted & product making cost updated' }));
+      dispatch(addToast({
+        type: 'success',
+        message: isPlantStaff
+          ? 'Production batch recorded: farmer milk deducted & stock added'
+          : 'Production batch recorded: milk deducted & product making cost updated',
+      }));
       setModalOpen(false);
       loadData();
     } catch (err) {
@@ -234,9 +240,13 @@ export function ProductionPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-[#1F2937]">Dairy Production, Cost &amp; Profit Analysis</h2>
+          <h2 className="text-lg font-bold text-[#1F2937]">
+            {isPlantStaff ? 'Dairy Production & Making Cost' : 'Dairy Production, Cost & Profit Analysis'}
+          </h2>
           <p className="text-xs text-[#64748B]">
-            Kisanon ke aaye hue doodh se Paneer, Ghee, Dahi, Chhach aur Mithai banayein — har batch ki lagat (Cost/Unit) aur bechne par Profit dekhein.
+            {isPlantStaff
+              ? 'Produce Paneer, Ghee, Dahi, Buttermilk & Sweets from farmer milk — track batch making cost per unit and remaining stock.'
+              : 'Produce Paneer, Ghee, Dahi, Buttermilk & Sweets from farmer milk — track batch making cost per unit and expected profit.'}
           </p>
         </div>
         <button onClick={openModal} className="btn-primary">
@@ -245,7 +255,7 @@ export function ProductionPage() {
       </div>
 
       {/* Top KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`grid gap-4 sm:grid-cols-2 ${isPlantStaff ? 'lg:grid-cols-2' : 'lg:grid-cols-4'}`}>
         <StatCard
           title="Farmer Milk Tank"
           value={`${milkTankLitres ?? 0} L`}
@@ -264,27 +274,31 @@ export function ProductionPage() {
           icon={<Calculator className="h-5 w-5" />}
           accent="amber"
         />
-        <StatCard
-          title="Expected Profit (Full Batch)"
-          value={formatINR(pageStats.totalExpectedProfit)}
-          subtitle="Selling Price - Making Cost"
-          icon={<TrendingUp className="h-5 w-5" />}
-          accent={pageStats.totalExpectedProfit >= 0 ? 'green' : 'red'}
-        />
-        <StatCard
-          title="Actual Profit (Sold via POS)"
-          value={formatINR(pageStats.totalActualProfit)}
-          subtitle={`Batch Sales Rev: ${formatINR(pageStats.totalSoldRev)}`}
-          icon={<IndianRupee className="h-5 w-5" />}
-          accent={pageStats.totalActualProfit >= 0 ? 'green' : 'red'}
-        />
+        {!isPlantStaff && (
+          <>
+            <StatCard
+              title="Expected Profit (Full Batch)"
+              value={formatINR(pageStats.totalExpectedProfit)}
+              subtitle="Selling Price - Making Cost"
+              icon={<TrendingUp className="h-5 w-5" />}
+              accent={pageStats.totalExpectedProfit >= 0 ? 'green' : 'red'}
+            />
+            <StatCard
+              title="Actual Profit (Sold via POS)"
+              value={formatINR(pageStats.totalActualProfit)}
+              subtitle={`Batch Sales Rev: ${formatINR(pageStats.totalSoldRev)}`}
+              icon={<IndianRupee className="h-5 w-5" />}
+              accent={pageStats.totalActualProfit >= 0 ? 'green' : 'red'}
+            />
+          </>
+        )}
       </div>
 
       {isTankEmpty && (
         <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
           <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
           <span>
-            Abhi tank me doodh available nahi hai (<strong>0 L</strong>). Production batch banane ke liye pehle <strong>Milk Procurement</strong> se kisan ka doodh add karein.
+            No milk is currently available in the tank (<strong>0 L</strong>). Add farmer milk entries in <strong>Milk Procurement</strong> before creating a production batch.
           </span>
         </div>
       )}
@@ -317,13 +331,15 @@ export function ProductionPage() {
           },
           {
             key: 'prod',
-            header: 'Product & Sell Price',
+            header: isPlantStaff ? 'Product' : 'Product & Sell Price',
             render: (r) => (
               <div>
                 <p className="font-semibold text-[#1F2937]">{r.productId?.name || '-'}</p>
-                <p className="text-[11px] text-[#64748B]">
-                  Sell Rate: <strong className="text-[#166534]">{formatINR(r.sellingPrice || 0)}</strong> / {r.productId?.unit}
-                </p>
+                {!isPlantStaff && (
+                  <p className="text-[11px] text-[#64748B]">
+                    Sell Rate: <strong className="text-[#166534]">{formatINR(r.sellingPrice || 0)}</strong> / {r.productId?.unit}
+                  </p>
+                )}
               </div>
             ),
           },
@@ -359,49 +375,63 @@ export function ProductionPage() {
               </div>
             ),
           },
-          {
-            key: 'expProfit',
-            header: 'Expected Profit',
-            render: (r) => {
-              const profitable = (r.expectedProfitPerUnit || 0) >= 0;
-              return (
-                <div className="text-xs">
-                  <p className={`font-bold ${profitable ? 'text-[#166534]' : 'text-red-600'}`}>
-                    {profitable ? '+' : ''}{formatINR(r.expectedProfitPerUnit || 0)} / {r.productId?.unit}
-                  </p>
-                  <p className="text-[11px] text-[#475569]">
-                    Full Batch: <strong>{formatINR(r.expectedTotalProfit || 0)}</strong> ({r.expectedMarginPercent || 0}%)
-                  </p>
-                </div>
-              );
-            },
-          },
-          {
-            key: 'actual',
-            header: 'Sold & Actual Profit',
-            render: (r) => (
-              <div className="text-xs">
-                {r.soldQty > 0 ? (
-                  <>
-                    <p className="font-semibold text-[#1F2937]">
-                      Sold: {r.soldQty} / {r.outputQuantity} {r.productId?.unit}
-                    </p>
-                    <p className={`font-bold ${r.actualProfit >= 0 ? 'text-[#166534]' : 'text-red-600'}`}>
-                      Profit: {r.actualProfit >= 0 ? '+' : ''}{formatINR(r.actualProfit)}
-                    </p>
-                    <p className="text-[10px] text-[#64748B]">
-                      Rev: {formatINR(r.soldRevenue)} • Left: {r.remainingQuantity}
-                    </p>
-                  </>
-                ) : (
-                  <div className="text-[#64748B]">
-                    <p>Not sold via POS yet</p>
-                    <p className="text-[10px]">Stock left: {r.remainingQuantity} {r.productId?.unit}</p>
-                  </div>
-                )}
-              </div>
-            ),
-          },
+          ...(!isPlantStaff
+            ? [
+                {
+                  key: 'expProfit',
+                  header: 'Expected Profit',
+                  render: (r) => {
+                    const profitable = (r.expectedProfitPerUnit || 0) >= 0;
+                    return (
+                      <div className="text-xs">
+                        <p className={`font-bold ${profitable ? 'text-[#166534]' : 'text-red-600'}`}>
+                          {profitable ? '+' : ''}{formatINR(r.expectedProfitPerUnit || 0)} / {r.productId?.unit}
+                        </p>
+                        <p className="text-[11px] text-[#475569]">
+                          Full Batch: <strong>{formatINR(r.expectedTotalProfit || 0)}</strong> ({r.expectedMarginPercent || 0}%)
+                        </p>
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'actual',
+                  header: 'Sold & Actual Profit',
+                  render: (r) => (
+                    <div className="text-xs">
+                      {r.soldQty > 0 ? (
+                        <>
+                          <p className="font-semibold text-[#1F2937]">
+                            Sold: {r.soldQty} / {r.outputQuantity} {r.productId?.unit}
+                          </p>
+                          <p className={`font-bold ${r.actualProfit >= 0 ? 'text-[#166534]' : 'text-red-600'}`}>
+                            Profit: {r.actualProfit >= 0 ? '+' : ''}{formatINR(r.actualProfit)}
+                          </p>
+                          <p className="text-[10px] text-[#64748B]">
+                            Rev: {formatINR(r.soldRevenue)} • Left: {r.remainingQuantity}
+                          </p>
+                        </>
+                      ) : (
+                        <div className="text-[#64748B]">
+                          <p>Not sold via POS yet</p>
+                          <p className="text-[10px]">Stock left: {r.remainingQuantity} {r.productId?.unit}</p>
+                        </div>
+                      )}
+                    </div>
+                  ),
+                },
+              ]
+            : [
+                {
+                  key: 'stockLeft',
+                  header: 'Remaining Stock',
+                  render: (r) => (
+                    <span className="text-xs font-semibold text-[#1F2937]">
+                      {r.remainingQuantity} {r.productId?.unit}
+                    </span>
+                  ),
+                },
+              ]),
           { key: 'exp', header: 'Expiry', render: (r) => formatDate(r.expiryDate) },
           { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
         ]}
@@ -471,7 +501,7 @@ export function ProductionPage() {
                 .filter((p) => p.sectionTag !== 'FRESH_MILK')
                 .map((p) => (
                   <option key={p._id} value={p._id} className="text-[#1F2937]">
-                    {p.name} ({p.unit}) — Sell: ₹{p.defaultSellingPrice}
+                    {p.name} ({p.unit}){!isPlantStaff ? ` — Sell: ₹${p.defaultSellingPrice}` : ''}
                   </option>
                 ))}
             </select>
@@ -482,8 +512,8 @@ export function ProductionPage() {
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
               <span>
                 {isTankEmpty
-                  ? 'Tank me abhi doodh hi nahi hai (0 L available)! Pehle Milk Procurement me kisan se doodh ki entry karein.'
-                  : `Tank me itna doodh nahi hai! Available Tank Stock: ${milkTankLitres} L, Aapne requirement daali hai: ${form.inputMilkLitres} L.`}
+                  ? 'No milk is available in the tank (0 L)! Please add farmer milk collection in Milk Procurement first.'
+                  : `Insufficient milk in tank! Available Tank Stock: ${milkTankLitres} L, Required: ${form.inputMilkLitres} L.`}
               </span>
             </div>
           )}
@@ -576,7 +606,7 @@ export function ProductionPage() {
 
           <div>
             <label className="label-text">Production Notes</label>
-            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="input-field" placeholder="e.g. Subah ke doodh se fresh paneer" />
+            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="input-field" placeholder="e.g. Fresh paneer from morning milk" />
           </div>
 
           <div className="flex justify-end gap-2">

@@ -140,7 +140,7 @@ export function PosBillingPage() {
         }
         const avail = looseTarget.availableStock || 0;
         if (qty > avail) {
-            dispatch(addToast({ type: 'warning', message: `Only ${avail} ${looseTarget.unit} available in shop stock` }));
+            dispatch(addToast({ type: 'warning', message: `Only ${avail} ${looseTarget.unit} available in stock` }));
             return;
         }
         const existing = cart.find((c) => c.product._id === looseTarget._id);
@@ -161,7 +161,7 @@ export function PosBillingPage() {
         const existing = cart.find((c) => c.product._id === product._id);
         const nextQty = Number(((existing?.quantity || 0) + 1).toFixed(4));
         if (nextQty > avail) {
-            dispatch(addToast({ type: 'warning', message: `Only ${avail} ${product.unit} available in shop stock` }));
+            dispatch(addToast({ type: 'warning', message: `Only ${avail} ${product.unit} available in stock` }));
             return;
         }
         if (existing) {
@@ -213,14 +213,18 @@ export function PosBillingPage() {
         return { subtotal, tax: taxAfterDisc, disc, grandTotal };
     }, [cart, discountAmount, taxEnabled]);
     const handleCheckout = async () => {
-        if (!cart.length)
+        if (!cart.length || submitting)
             return;
+        if (paymentMethod === 'SPLIT' && (Number(cashPaid || 0) < 0 || Number(onlinePaid || 0) < 0)) {
+            dispatch(addToast({ type: 'error', message: 'Split Cash/Online amounts cannot be negative' }));
+            return;
+        }
         if (paymentMethod === 'SPLIT' && Number(cashPaid || 0) + Number(onlinePaid || 0) > totals.grandTotal + 0.001) {
             dispatch(addToast({ type: 'error', message: `Paid amount cannot exceed bill total (${formatINR(totals.grandTotal)})` }));
             return;
         }
         if ((paymentMethod === 'CREDIT' || (paymentMethod === 'SPLIT' && Number(cashPaid) + Number(onlinePaid) < totals.grandTotal - 0.01)) && !selectedCustomerId) {
-            dispatch(addToast({ type: 'error', message: 'Select a registered customer for Credit / Udhar billing' }));
+            dispatch(addToast({ type: 'error', message: 'Select a registered customer for Credit billing' }));
             return;
         }
         setSubmitting(true);
@@ -300,8 +304,8 @@ export function PosBillingPage() {
             <div className="flex items-center gap-2 text-xs text-[#64748B]">
               <Droplets className="h-4 w-4 text-[#166534]"/>
               <span>
-                <strong className="text-[#14532D]">Khula / Loose Mode:</strong>{' '}
-                {looseMode ? 'ON — Kisi bhi item par tap karne par ₹20 / ₹35 / ml pad khulega' : 'OFF — Tap par +1 add hoga (ya card par Khula ₹ dabaein)'}
+                <strong className="text-[#14532D]">Loose Milk Mode:</strong>{' '}
+                {looseMode ? 'ON — Tapping any item opens the ₹20 / ₹35 / ml pad' : 'OFF — Tap adds +1 (or click Loose ₹ on any card)'}
               </span>
             </div>
             <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F8F9F7] p-0.5">
@@ -469,7 +473,7 @@ export function PosBillingPage() {
           <div className="space-y-3 border-t border-[#E5E7EB] bg-[#FFFDF5] p-4">
             {/* Customer Select */}
             <div>
-              <label className="label-text">Customer (Walk-in / Advance / Udhar)</label>
+              <label className="label-text">Customer (Walk-in / Advance / Credit)</label>
               <select value={selectedCustomerId} onChange={(e) => {
                 const cid = e.target.value;
                 setSelectedCustomerId(cid);
@@ -484,7 +488,7 @@ export function PosBillingPage() {
                   </option>))}
               </select>
               {selectedCustomer && selectedCustomer.outstandingBalance < 0 && (<p className="mt-1.5 rounded-lg border border-emerald-200 bg-[#F0FDF4] px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D]">
-                  Pre-Paid Advance Balance: {formatINR(Math.abs(selectedCustomer.outstandingBalance))} — &quot;ADVANCE&quot; chunein to bill isme se automatically minus hoga!
+                  Pre-Paid Advance Balance: {formatINR(Math.abs(selectedCustomer.outstandingBalance))} — Select &quot;ADVANCE&quot; to deduct this bill automatically!
                 </p>)}
               {!selectedCustomerId && (<div className="mt-2 grid grid-cols-2 gap-2">
                   <input value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Walk-in Name (opt)" className="input-field text-xs"/>
@@ -573,11 +577,11 @@ export function PosBillingPage() {
             </div>
 
             {looseTarget.unit === 'Packet' && (<p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                Note: Is product ka unit abhi <strong>Packet</strong> hai. ₹ amount (₹20 / ₹35) se exact billing abhi bhi hogi; Litre/ml tracking ke liye Admin → Product Master me Unit <strong>Litre</strong> set kar sakte hain.
+                Note: This product&apos;s unit is currently <strong>Packet</strong>. Exact ₹ billing (₹20 / ₹35) still works; for Litre/ml tracking, set Unit to <strong>Litre</strong> in Admin → Product Master.
               </p>)}
 
             <div>
-              <p className="label-text">1. Seedha Rupaye (₹) Chunein</p>
+              <p className="label-text">1. Quick Select Amount (₹)</p>
               <div className="grid grid-cols-4 gap-2">
                 {[10, 15, 20, 25, 30, 35, 50, 100].map((amt) => (<button key={amt} type="button" onClick={() => handleLooseRupeesChange(String(amt))} className={`rounded-lg border py-2 text-xs font-bold transition ${Number(looseRupees) === amt
                         ? 'border-[#166534] bg-[#166534] text-white'
@@ -589,7 +593,7 @@ export function PosBillingPage() {
 
             <div>
               <p className="label-text">
-                2. Ya Quantity ({looseTarget.unit === 'Kilogram' ? 'gm / kg' : looseTarget.unit === 'Litre' ? 'ml / Litre' : looseTarget.unit}) Chunein
+                2. Or Select Quantity ({looseTarget.unit === 'Kilogram' ? 'gm / kg' : looseTarget.unit === 'Litre' ? 'ml / Litre' : looseTarget.unit})
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {[
@@ -628,7 +632,7 @@ export function PosBillingPage() {
             </div>
 
             {parseFloat(looseQty) > 0 && (<div className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-center">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">Customer Ko Naap Kar Dein</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">Measure &amp; Give to Customer</p>
                 <p className="mt-0.5 text-base font-bold text-[#14532D]">
                   {formatMeasureHint(parseFloat(looseQty), looseTarget.unit)} = {formatINR(parseFloat(looseRupees) || 0)}
                 </p>
@@ -655,7 +659,7 @@ export function PosBillingPage() {
             <div id="thermal-receipt" className="rounded-lg border border-dashed border-[#E5E7EB] bg-white p-4 font-mono text-xs">
               <div className="text-center">
                 <p className="text-sm font-bold">SUDDHANTA DAIRY</p>
-                <p>{user?.shop?.name || 'Retail Outlet'}</p>
+                <p>{user?.plant?.name || user?.shop?.name || 'Suddhanta Dairy'}</p>
                 <p>Inv: {completedInvoice.invoiceNumber}</p>
                 <p>{formatDateTime(completedInvoice.issuedAt)}</p>
               </div>

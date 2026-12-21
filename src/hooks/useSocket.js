@@ -22,6 +22,20 @@ export function useSocket() {
             if ('Notification' in window && Notification.permission === 'granted' && notif.title) {
                 new Notification(notif.title, { body: notif.message });
             }
+            window.dispatchEvent(new CustomEvent('suddhanta:order-updated', { detail: notif }));
+        });
+        const emitOrderRefresh = (payload) => {
+            window.dispatchEvent(new CustomEvent('suddhanta:order-updated', { detail: payload }));
+        };
+        socketInstance.on('order:new_unassigned', (payload) => {
+            emitOrderRefresh(payload);
+            window.dispatchEvent(new CustomEvent('suddhanta:new-online-order', { detail: payload }));
+        });
+        socketInstance.on('order:assigned', emitOrderRefresh);
+        socketInstance.on('delivery:assigned', emitOrderRefresh);
+        socketInstance.on('order:claimed', (payload) => {
+            emitOrderRefresh(payload);
+            window.dispatchEvent(new CustomEvent('suddhanta:order-claimed', { detail: payload }));
         });
         return () => {
             socketInstance?.disconnect();

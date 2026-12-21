@@ -64,6 +64,9 @@ export function AdminCatalogPage() {
     }, [loadCatalog]);
     const handleCreateCategory = async (e) => {
         e.preventDefault();
+        if (deleting)
+            return;
+        setDeleting(true);
         try {
             await api.post('/catalog/categories', catForm);
             dispatch(addToast({ type: 'success', message: 'Category created' }));
@@ -73,6 +76,9 @@ export function AdminCatalogPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setDeleting(false);
         }
     };
     const openCreateProduct = () => {
@@ -115,6 +121,9 @@ export function AdminCatalogPage() {
             shelfLifeDays: Number(prodForm.shelfLifeDays || 3),
             images: prodForm.imageUrl ? [prodForm.imageUrl] : [],
         };
+        if (deleting)
+            return;
+        setDeleting(true);
         try {
             if (editingProduct) {
                 await api.patch(`/catalog/products/${editingProduct._id}`, payload);
@@ -130,6 +139,9 @@ export function AdminCatalogPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setDeleting(false);
         }
     };
     const handleDeleteProduct = async () => {
@@ -294,7 +306,7 @@ export function AdminCatalogPage() {
             <div>
               <label className="label-text">Product Cost (₹)</label>
               <input type="number" step="0.01" min="0" placeholder="Auto from Making Cost" value={prodForm.purchasePrice} onChange={(e) => setProdForm({ ...prodForm, purchasePrice: e.target.value })} className="input-field"/>
-              <p className="mt-1 text-[10px] text-[#64748B]">Production batch bante hi Making Cost se auto update hoga</p>
+              <p className="mt-1 text-[10px] text-[#64748B]">Automatically updated from Making Cost whenever a production batch is completed</p>
             </div>
             <div>
               <label className="label-text">Selling (₹)</label>

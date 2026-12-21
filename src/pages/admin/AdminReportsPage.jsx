@@ -7,14 +7,17 @@ import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { formatINR } from '../../utils/format';
+const istDateStr = (offsetDays = 0) => new Date(Date.now() + 5.5 * 3600000 - offsetDays * 86400000).toISOString().slice(0, 10);
 export function AdminReportsPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
     const [tab, setTab] = useState('margin');
-    const [startDate, setStartDate] = useState(new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10));
-    const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+    const [startDate, setStartDate] = useState(() => istDateStr(29));
+    const [endDate, setEndDate] = useState(() => istDateStr(0));
     const [shopId, setShopId] = useState('');
+    const [plantId, setPlantId] = useState('');
     const [shops, setShops] = useState([]);
+    const [plants, setPlants] = useState([]);
     const [report, setReport] = useState(null);
     const [marginReport, setMarginReport] = useState(null);
     const [sortField, setSortField] = useState('grossProfit');
@@ -25,6 +28,8 @@ export function AdminReportsPage() {
             const qs = new URLSearchParams({ startDate, endDate });
             if (shopId)
                 qs.set('shopId', shopId);
+            else if (plantId)
+                qs.set('plantId', plantId);
             const [sumRes, marRes] = await Promise.all([
                 api.get(`/reports/summary?${qs.toString()}`),
                 api.get(`/reports/product-margin?${qs.toString()}`),
@@ -38,13 +43,14 @@ export function AdminReportsPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, startDate, endDate, shopId]);
+    }, [dispatch, startDate, endDate, shopId, plantId]);
     useEffect(() => {
         loadReport();
     }, [loadReport]);
     useEffect(() => {
         if (user?.role === 'SUPER_ADMIN') {
             api.get('/admin/shops').then((res) => setShops(res.data.data || [])).catch(() => {});
+            api.get('/admin/plants').then((res) => setPlants(res.data.data || [])).catch(() => {});
         }
     }, [user?.role]);
     const sortedProducts = useMemo(() => {
@@ -57,6 +63,8 @@ export function AdminReportsPage() {
             const qs = new URLSearchParams({ startDate, endDate, format });
             if (shopId)
                 qs.set('shopId', shopId);
+            else if (plantId)
+                qs.set('plantId', plantId);
             const res = await api.get(`/reports/export?${qs.toString()}`, { responseType: 'blob' });
             const url = URL.createObjectURL(res.data);
             const a = document.createElement('a');
@@ -80,12 +88,29 @@ export function AdminReportsPage() {
             <label className="label-text">End Date</label>
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-field"/>
           </div>
-          {user?.role === 'SUPER_ADMIN' && (<div>
-              <label className="label-text">Filter by Shop</label>
-              <select value={shopId} onChange={(e) => setShopId(e.target.value)} className="input-field">
-                <option value="">All Shops</option>
-                {shops.map((s) => (<option key={s._id} value={s._id}>{s.name}</option>))}
-              </select>
+          {user?.role === 'SUPER_ADMIN' && (<div className="flex flex-wrap gap-3">
+              <div>
+                <label className="label-text">Filter by Shop</label>
+                <select value={shopId} onChange={(e) => {
+                    setShopId(e.target.value);
+                    if (e.target.value)
+                        setPlantId('');
+                }} className="input-field">
+                  <option value="">All Shops</option>
+                  {shops.map((s) => (<option key={s._id} value={s._id}>{s.name}</option>))}
+                </select>
+              </div>
+              <div>
+                <label className="label-text">Filter by Plant</label>
+                <select value={plantId} onChange={(e) => {
+                    setPlantId(e.target.value);
+                    if (e.target.value)
+                        setShopId('');
+                }} className="input-field">
+                  <option value="">All Plants</option>
+                  {plants.map((p) => (<option key={p._id} value={p._id}>{p.name}</option>))}
+                </select>
+              </div>
             </div>)}
         </div>
 

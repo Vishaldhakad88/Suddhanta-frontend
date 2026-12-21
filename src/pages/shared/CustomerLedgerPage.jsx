@@ -13,7 +13,10 @@ export function CustomerLedgerPage() {
     const dispatch = useAppDispatch();
     const [customers, setCustomers] = useState([]);
     const [shops, setShops] = useState([]);
+    const [plants, setPlants] = useState([]);
+    const [locationType, setLocationType] = useState(user?.role?.startsWith('PLANT') ? 'PLANT' : 'SHOP');
     const [selectedShopId, setSelectedShopId] = useState(user?.shopId || '');
+    const [selectedPlantId, setSelectedPlantId] = useState(user?.plantId || '');
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(true);
     const [createOpen, setCreateOpen] = useState(false);
@@ -29,14 +32,28 @@ export function CustomerLedgerPage() {
     const [sharingId, setSharingId] = useState(null);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
+    const buildLocParams = useCallback((prefix = '?') => {
+        if (user?.role !== 'SUPER_ADMIN')
+            return '';
+        if (locationType === 'PLANT' && selectedPlantId)
+            return `${prefix}locationType=PLANT&plantId=${selectedPlantId}`;
+        if (locationType === 'SHOP' && selectedShopId)
+            return `${prefix}locationType=SHOP&shopId=${selectedShopId}`;
+        return '';
+    }, [user?.role, locationType, selectedPlantId, selectedShopId]);
     const loadCustomers = useCallback(async () => {
         setLoading(true);
         try {
             const qs = new URLSearchParams({ page: String(page), limit: '20' });
             if (search)
                 qs.set('search', search);
-            if (user?.role === 'SUPER_ADMIN' && selectedShopId)
-                qs.set('shopId', selectedShopId);
+            if (user?.role === 'SUPER_ADMIN') {
+                qs.set('locationType', locationType);
+                if (locationType === 'PLANT' && selectedPlantId)
+                    qs.set('plantId', selectedPlantId);
+                else if (locationType === 'SHOP' && selectedShopId)
+                    qs.set('shopId', selectedShopId);
+            }
             const res = await api.get(`/customers?${qs.toString()}`);
             setCustomers(res.data.data || []);
             setTotalPages(res.data.meta?.totalPages || 1);
@@ -47,37 +64,53 @@ export function CustomerLedgerPage() {
         finally {
             setLoading(false);
         }
-    }, [dispatch, search, selectedShopId, user?.role, page]);
+    }, [dispatch, search, locationType, selectedShopId, selectedPlantId, user?.role, page]);
     useEffect(() => {
         loadCustomers();
     }, [loadCustomers]);
     useEffect(() => {
         if (user?.role === 'SUPER_ADMIN') {
-            api.get('/admin/shops').then((res) => {
-                const list = res.data.data || [];
-                setShops(list);
-                setSelectedShopId((prev) => prev || (list[0]?._id || ''));
+            Promise.all([api.get('/admin/shops?activeOnly=true'), api.get('/admin/plants?activeOnly=true')]).then(([sRes, pRes]) => {
+                const sList = sRes.data.data || [];
+                const pList = pRes.data.data || [];
+                setShops(sList);
+                setPlants(pList);
+                setSelectedShopId((prev) => prev || (sList[0]?._id || ''));
+                setSelectedPlantId((prev) => prev || (pList[0]?._id || ''));
             }).catch(() => {});
         }
     }, [user?.role]);
-    const activeShopName = user?.shop?.name || shops.find((s) => s._id === selectedShopId)?.name || '';
+    const activeShopName = user?.plant?.name || user?.shop?.name || (locationType === 'PLANT'
+        ? plants.find((p) => p._id === selectedPlantId)?.name
+        : shops.find((s) => s._id === selectedShopId)?.name) || '';
     const openLedger = async (c) => {
         setActiveCustomer(c);
         try {
-            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
-            const res = await api.get(`/customers/${c._id}/ledger${shopParam}`);
+            const locParam = buildLocParams('?');
+            const res = await api.get(`/customers/${c._id}/ledger${locParam}`);
             setLedgerData(res.data.data);
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
     };
+    const [creatingCustomer, setCreatingCustomer] = useState(false);
     const handleCreateCustomer = async (e) => {
         e.preventDefault();
+        if (creatingCustomer)
+            return;
+        if (newCust.phone.replace(/\D/g, '').length < 10) {
+            dispatch(addToast({ type: 'error', message: 'Please enter a valid 10+ digit mobile number' }));
+            return;
+        }
+        setCreatingCustomer(true);
         try {
             await api.post('/customers', {
                 ...newCust,
-                shopId: user?.role === 'SUPER_ADMIN' ? selectedShopId : undefined,
+                phone: newCust.phone.trim(),
+                locationType: user?.role === 'SUPER_ADMIN' ? locationType : undefined,
+                shopId: user?.role === 'SUPER_ADMIN' && locationType === 'SHOP' ? selectedShopId : undefined,
+                plantId: user?.role === 'SUPER_ADMIN' && locationType === 'PLANT' ? selectedPlantId : undefined,
                 openingBalance: Number(newCust.openingBalance || 0),
                 creditLimit: Number(newCust.creditLimit || 5000),
             });
@@ -88,6 +121,9 @@ export function CustomerLedgerPage() {
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setCreatingCustomer(false);
         }
     };
     const openCollectModal = (customer) => {
@@ -109,7 +145,9 @@ export function CustomerLedgerPage() {
         setPaying(true);
         try {
             await api.post(`/customers/${activeCustomer._id}/pay`, {
-                shopId: user?.role === 'SUPER_ADMIN' ? selectedShopId : undefined,
+                locationType: user?.role === 'SUPER_ADMIN' ? locationType : undefined,
+                shopId: user?.role === 'SUPER_ADMIN' && locationType === 'SHOP' ? selectedShopId : undefined,
+                plantId: user?.role === 'SUPER_ADMIN' && locationType === 'PLANT' ? selectedPlantId : undefined,
                 idempotencyKey: `cust-pay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                 amount: Number(payForm.amount),
                 paymentMethod: payForm.paymentMethod,
@@ -119,7 +157,7 @@ export function CustomerLedgerPage() {
             dispatch(addToast({
                 type: 'success',
                 message: payForm.paymentType === 'ADVANCE'
-                    ? 'Advance / Pre-payment jama ho gaya & Gala update hua!'
+                    ? 'Advance / Pre-payment recorded & Gala updated!'
                     : 'Payment collected and Gala updated',
             }));
             setPayOpen(false);
@@ -140,8 +178,8 @@ export function CustomerLedgerPage() {
             return;
         setDeletingCustomer(true);
         try {
-            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
-            await api.delete(`/customers/${deleteCustomerTarget._id}${shopParam}`);
+            const locParam = buildLocParams('?');
+            await api.delete(`/customers/${deleteCustomerTarget._id}${locParam}`);
             dispatch(addToast({ type: 'success', message: 'Customer removed from ledger' }));
             if (activeCustomer?._id === deleteCustomerTarget._id) {
                 setActiveCustomer(null);
@@ -162,8 +200,8 @@ export function CustomerLedgerPage() {
             return;
         setDeletingEntry(true);
         try {
-            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
-            await api.delete(`/customers/${activeCustomer._id}/ledger/${deleteEntryTarget._id}${shopParam}`);
+            const locParam = buildLocParams('?');
+            await api.delete(`/customers/${activeCustomer._id}/ledger/${deleteEntryTarget._id}${locParam}`);
             dispatch(addToast({ type: 'success', message: 'Ledger entry deleted & balance/Gala updated' }));
             setDeleteEntryTarget(null);
             await openLedger(activeCustomer);
@@ -180,8 +218,8 @@ export function CustomerLedgerPage() {
         setSharingId(customer._id);
         const waTab = window.open('about:blank', '_blank');
         try {
-            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
-            const res = await api.get(`/customers/${customer._id}/ledger${shopParam}`);
+            const locParam = buildLocParams('?');
+            const res = await api.get(`/customers/${customer._id}/ledger${locParam}`);
             const data = res.data.data;
             const url = buildWhatsAppLedgerUrl({
                 phone: customer.phone,
@@ -210,8 +248,8 @@ export function CustomerLedgerPage() {
     };
     const downloadPdf = async (custId) => {
         try {
-            const shopParam = user?.role === 'SUPER_ADMIN' && selectedShopId ? `?shopId=${selectedShopId}` : '';
-            const res = await api.get(`/customers/${custId}/ledger/pdf${shopParam}`, { responseType: 'blob' });
+            const locParam = buildLocParams('?');
+            const res = await api.get(`/customers/${custId}/ledger/pdf${locParam}`, { responseType: 'blob' });
             const url = URL.createObjectURL(res.data);
             const a = document.createElement('a');
             a.href = url;
@@ -230,9 +268,17 @@ export function CustomerLedgerPage() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
             <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search name or mobile..." className="input-field w-64 pl-9"/>
           </div>
-          {user?.role === 'SUPER_ADMIN' && (<select value={selectedShopId} onChange={(e) => { setSelectedShopId(e.target.value); setPage(1); }} className="input-field w-auto">
-              {shops.map((s) => (<option key={s._id} value={s._id}>{s.name}</option>))}
-            </select>)}
+          {user?.role === 'SUPER_ADMIN' && (<div className="flex flex-wrap items-center gap-2">
+              <select value={locationType} onChange={(e) => { setLocationType(e.target.value); setPage(1); }} className="input-field w-auto">
+                <option value="SHOP">Shops</option>
+                <option value="PLANT">Plants</option>
+              </select>
+              {locationType === 'SHOP' ? (<select value={selectedShopId} onChange={(e) => { setSelectedShopId(e.target.value); setPage(1); }} className="input-field w-auto">
+                  {shops.map((s) => (<option key={s._id} value={s._id}>{s.name}</option>))}
+                </select>) : (<select value={selectedPlantId} onChange={(e) => { setSelectedPlantId(e.target.value); setPage(1); }} className="input-field w-auto">
+                  {plants.map((p) => (<option key={p._id} value={p._id}>{p.name}</option>))}
+                </select>)}
+            </div>)}
         </div>
 
         <button onClick={() => setCreateOpen(true)} className="btn-primary">
@@ -272,7 +318,7 @@ export function CustomerLedgerPage() {
                 <button type="button" onClick={() => openCollectModal(c)} className="btn-primary px-2.5 py-1 text-xs">
                   <IndianRupee className="h-3.5 w-3.5"/> Advance / Pay
                 </button>
-                <button type="button" disabled={sharingId === c._id} onClick={() => sendWhatsAppDirect(c)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#166534] hover:bg-emerald-100 disabled:opacity-50" title="Send Udhar & History on WhatsApp">
+                <button type="button" disabled={sharingId === c._id} onClick={() => sendWhatsAppDirect(c)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#166534] hover:bg-emerald-100 disabled:opacity-50" title="Send Balance & History on WhatsApp">
                   <MessageCircle className="h-3.5 w-3.5"/> {sharingId === c._id ? 'Opening...' : 'WhatsApp'}
                 </button>
                 <button type="button" onClick={() => setDeleteCustomerTarget(c)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-100" title="Delete Customer from Ledger">
@@ -342,7 +388,7 @@ export function CustomerLedgerPage() {
                     header: '',
                     render: (e) => ['PAYMENT', 'OPENING', 'ADJUSTMENT'].includes(e.entryType) ? (<button type="button" onClick={() => setDeleteEntryTarget(e)} className="rounded p-1 text-red-600 hover:bg-red-50" title="Delete Ledger Entry">
                           <Trash2 className="h-3.5 w-3.5"/>
-                        </button>) : (<span className="text-[10px] text-[#94A3B8]" title="Counter Sales se Cancel/Return karein">POS</span>),
+                        </button>) : (<span className="text-[10px] text-[#94A3B8]" title="Cancel or return from Counter Sales">POS</span>),
                 },
             ]}/>
           </div>)}
@@ -353,7 +399,7 @@ export function CustomerLedgerPage() {
         <form onSubmit={handleCollectPayment} className="space-y-4">
           {activeCustomer && (<div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] px-3 py-2 text-xs">
               Current Account:{' '}
-              {activeCustomer.outstandingBalance < 0 ? (<strong className="text-[#166534]">Advance {formatINR(Math.abs(activeCustomer.outstandingBalance))}</strong>) : activeCustomer.outstandingBalance > 0 ? (<strong className="text-red-600">Due (Udhar) {formatINR(activeCustomer.outstandingBalance)}</strong>) : (<strong>₹0 (Clear)</strong>)}
+              {activeCustomer.outstandingBalance < 0 ? (<strong className="text-[#166534]">Advance {formatINR(Math.abs(activeCustomer.outstandingBalance))}</strong>) : activeCustomer.outstandingBalance > 0 ? (<strong className="text-red-600">Due (Credit) {formatINR(activeCustomer.outstandingBalance)}</strong>) : (<strong>₹0 (Clear)</strong>)}
             </div>)}
           <div>
             <label className="label-text">Entry Type</label>
@@ -362,13 +408,13 @@ export function CustomerLedgerPage() {
                 Advance / Pre-Payment
               </button>
               <button type="button" onClick={() => setPayForm({ ...payForm, paymentType: 'PAYMENT' })} className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${payForm.paymentType === 'PAYMENT' ? 'border-[#166534] bg-[#166534] text-white' : 'border-[#E5E7EB] bg-white text-[#1F2937]'}`}>
-                Udhar Payment Vasooli
+                Credit Payment Collection
               </button>
             </div>
             <p className="mt-1 text-[11px] text-[#64748B]">
               {payForm.paymentType === 'ADVANCE'
-                ? 'Customer ka advance jama hoga — roj POS billing me isme se automatically minus hota rahega.'
-                : 'Purana udhar jama hoga (agar extra diya to baaki Advance me judega).'}
+                ? 'Customer advance will be credited and automatically deducted during POS billing.'
+                : 'Settles pending credit balance (any excess payment is added to Advance).'}
             </p>
           </div>
           <div>
@@ -425,7 +471,7 @@ export function CustomerLedgerPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setCreateOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Create Customer</button>
+            <button type="submit" disabled={creatingCustomer} className="btn-primary">{creatingCustomer ? 'Creating...' : 'Create Customer'}</button>
           </div>
         </form>
       </Modal>
@@ -438,7 +484,7 @@ export function CustomerLedgerPage() {
         loading={deletingCustomer}
         danger
         title="Delete Customer from Ledger"
-        message={deleteCustomerTarget ? `Kya aap "${deleteCustomerTarget.name}" (${deleteCustomerTarget.phone}) ko is shop ke Customer Ledger se delete karna chahte hain? (Balance ₹0 hona zaroori hai.)` : ''}
+        message={deleteCustomerTarget ? `Are you sure you want to delete "${deleteCustomerTarget.name}" (${deleteCustomerTarget.phone}) from this shop's Customer Ledger? (Balance must be ₹0.)` : ''}
         confirmLabel="Yes, Delete Customer"
       />
 
@@ -450,7 +496,7 @@ export function CustomerLedgerPage() {
         loading={deletingEntry}
         danger
         title="Delete Ledger Entry"
-        message={deleteEntryTarget ? `Kya aap "${deleteEntryTarget.note || deleteEntryTarget.entryType}" entry ko delete karna chahte hain? Agar payment/advance entry thi to Cash/Online Gala me reversal aur customer balance recalculate ho jayega.` : ''}
+        message={deleteEntryTarget ? `Are you sure you want to delete the "${deleteEntryTarget.note || deleteEntryTarget.entryType}" entry? If this was a payment or advance entry, Cash/Online Gala will be reversed and the customer balance will be recalculated.` : ''}
         confirmLabel="Yes, Delete Entry"
       />
     </div>);

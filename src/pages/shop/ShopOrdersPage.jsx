@@ -1,5 +1,5 @@
-import { Check, CheckCircle2, KeyRound, ShieldCheck, Truck, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { Building2, Check, CheckCircle2, KeyRound, ShieldCheck, Store, Truck, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -10,6 +10,7 @@ import { formatDateTime, formatINR, resolveAssetUrl } from '../../utils/format';
 export function ShopOrdersPage() {
     const dispatch = useAppDispatch();
     const [tab, setTab] = useState('orders');
+    const [orderScope, setOrderScope] = useState('all');
     const [orders, setOrders] = useState([]);
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
@@ -22,13 +23,17 @@ export function ShopOrdersPage() {
     const [selectedDeliveryBoy, setSelectedDeliveryBoy] = useState('');
     const [pickupTarget, setPickupTarget] = useState(null);
     const [pickupOtp, setPickupOtp] = useState('');
+    const [cancelTarget, setCancelTarget] = useState(null);
+    const [cancelReason, setCancelReason] = useState('');
+    const [busyAction, setBusyAction] = useState(false);
     const loadData = useCallback(async () => {
         setLoading(true);
         try {
+            const scopeParam = orderScope === 'open' || orderScope === 'mine' ? `&scope=${orderScope}` : '';
             const [ordRes, verRes, staffRes] = await Promise.allSettled([
-                api.get(`/orders/shop?page=${page}&limit=20`),
+                api.get(`/orders/shop?page=${page}&limit=50${scopeParam}`),
                 api.get('/orders/verifications/list'),
-                api.get('/admin/users?limit=100'),
+                api.get('/orders/delivery-boys'),
             ]);
             if (ordRes.status === 'fulfilled') {
                 setOrders(ordRes.value.data.data || []);
@@ -39,18 +44,37 @@ export function ShopOrdersPage() {
             if (verRes.status === 'fulfilled')
                 setVerifications(verRes.value.data.data || []);
             if (staffRes.status === 'fulfilled') {
-                const allStaff = (staffRes.value.data.data || []);
-                setDeliveryBoys(allStaff.filter((u) => u.role === 'DELIVERY_BOY' && u.isActive));
+                setDeliveryBoys(staffRes.value.data.data || []);
             }
         }
         finally {
             setLoading(false);
         }
-    }, [dispatch, page]);
+    }, [dispatch, page, orderScope]);
     useEffect(() => {
         loadData();
     }, [loadData]);
+    useEffect(() => {
+        const onOrderEvent = () => loadData();
+        window.addEventListener('suddhanta:order-updated', onOrderEvent);
+        return () => window.removeEventListener('suddhanta:order-updated', onOrderEvent);
+    }, [loadData]);
+    const filteredOrders = useMemo(() => {
+        if (orderScope === 'open')
+            return orders.filter((o) => o.isOpenPool);
+        if (orderScope === 'mine')
+            return orders.filter((o) => o.isMine);
+        if (orderScope === 'others')
+            return orders.filter((o) => !o.isOpenPool && !o.isMine);
+        return orders;
+    }, [orders, orderScope]);
+    const openCount = useMemo(() => orders.filter((o) => o.isOpenPool).length, [orders]);
+    const mineCount = useMemo(() => orders.filter((o) => o.isMine).length, [orders]);
+    const othersCount = useMemo(() => orders.filter((o) => !o.isOpenPool && !o.isMine).length, [orders]);
     const handleAccept = async (orderId) => {
+        if (busyAction)
+            return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/${orderId}/respond`, { action: 'ACCEPT' });
             dispatch(addToast({ type: 'success', message: 'Order accepted & stock reserved!' }));
@@ -59,17 +83,21 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
     };
     const handleReject = async (e) => {
         e.preventDefault();
-        if (!rejectTarget)
+        if (!rejectTarget || busyAction)
             return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/${rejectTarget._id}/respond`, {
                 action: 'REJECT',
                 rejectionReason: rejectReason,
             });
-            dispatch(addToast({ type: 'info', message: 'Order rejected and returned to Super Admin queue' }));
+            dispatch(addToast({ type: 'info', message: 'Order rejected and returned to open queue' }));
             setRejectTarget(null);
             setRejectReason('');
             loadData();
@@ -77,11 +105,15 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
     };
     const handleAssignDelivery = async (e) => {
         e.preventDefault();
-        if (!assignDelTarget)
+        if (!assignDelTarget || busyAction)
             return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/${assignDelTarget._id}/assign-delivery`, {
                 deliveryBoyId: selectedDeliveryBoy,
@@ -94,8 +126,14 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
     };
     const handleReadyPickup = async (orderId) => {
+        if (busyAction)
+            return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/${orderId}/ready-for-pickup`);
             dispatch(addToast({ type: 'success', message: 'Customer notified: Ready for Pickup' }));
@@ -104,11 +142,15 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
     };
     const handleCompletePickup = async (e) => {
         e.preventDefault();
-        if (!pickupTarget)
+        if (!pickupTarget || busyAction)
             return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/${pickupTarget._id}/complete-pickup`, { pickupOtp });
             dispatch(addToast({ type: 'success', message: 'Pickup verified via OTP & Order Completed!' }));
@@ -119,8 +161,14 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
     };
     const handleConfirmCod = async (orderId) => {
+        if (busyAction)
+            return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/${orderId}/confirm-cod`);
             dispatch(addToast({ type: 'success', message: 'COD cash confirmed & credited to Cash Gala!' }));
@@ -129,8 +177,14 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
     };
     const handleVerifyUpi = async (verificationId, decision) => {
+        if (busyAction)
+            return;
+        setBusyAction(true);
         try {
             await api.post(`/orders/verifications/${verificationId}/review`, {
                 decision,
@@ -142,18 +196,58 @@ export function ShopOrdersPage() {
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setBusyAction(false);
+        }
+    };
+    const handleCancelOrder = async (e) => {
+        e.preventDefault();
+        if (!cancelTarget || busyAction)
+            return;
+        setBusyAction(true);
+        try {
+            await api.post(`/orders/${cancelTarget._id}/cancel`, {
+                reason: cancelReason.trim() || 'Cancelled by location admin',
+            });
+            dispatch(addToast({ type: 'info', message: 'Order cancelled & reserved stock released' }));
+            setCancelTarget(null);
+            setCancelReason('');
+            loadData();
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setBusyAction(false);
+        }
     };
     return (<div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
-        <button onClick={() => setTab('orders')} className={tab === 'orders' ? 'btn-primary' : 'btn-secondary'}>
-          Assigned Orders ({orders.length})
-        </button>
-        <button onClick={() => setTab('upi')} className={tab === 'upi' ? 'btn-primary' : 'btn-secondary'}>
-          <ShieldCheck className="h-4 w-4"/> UPI Verifications ({verifications.filter((v) => v.status === 'SUBMITTED').length} pending)
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setTab('orders')} className={tab === 'orders' ? 'btn-primary' : 'btn-secondary'}>
+            Live Online Orders ({orders.length})
+          </button>
+          <button onClick={() => setTab('upi')} className={tab === 'upi' ? 'btn-primary' : 'btn-secondary'}>
+            <ShieldCheck className="h-4 w-4"/> UPI Verifications ({verifications.filter((v) => v.status === 'SUBMITTED').length} pending)
+          </button>
+        </div>
+        {tab === 'orders' && (<div className="flex flex-wrap gap-1.5 text-xs">
+            <button onClick={() => { setOrderScope('all'); setPage(1); }} className={`rounded-lg px-2.5 py-1.5 font-semibold border ${orderScope === 'all' ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-[#475569] border-[#E5E7EB]'}`}>
+              All ({orders.length})
+            </button>
+            <button onClick={() => { setOrderScope('open'); setPage(1); }} className={`rounded-lg px-2.5 py-1.5 font-semibold border ${orderScope === 'open' ? 'bg-amber-600 text-white border-amber-600' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+              Open Pool ({openCount})
+            </button>
+            <button onClick={() => { setOrderScope('mine'); setPage(1); }} className={`rounded-lg px-2.5 py-1.5 font-semibold border ${orderScope === 'mine' ? 'bg-[#166534] text-white border-[#166534]' : 'bg-emerald-50 text-[#14532D] border-emerald-200'}`}>
+              Accepted by Us ({mineCount})
+            </button>
+            <button onClick={() => { setOrderScope('others'); setPage(1); }} className={`rounded-lg px-2.5 py-1.5 font-semibold border ${orderScope === 'others' ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-700 border-slate-200'}`}>
+              Taken by Other ({othersCount})
+            </button>
+          </div>)}
       </div>
 
-      {tab === 'orders' && (<DataTable loading={loading} data={orders} page={page} totalPages={totalPages} onPageChange={setPage} columns={[
+      {tab === 'orders' && (<DataTable loading={loading} data={filteredOrders} page={page} totalPages={totalPages} onPageChange={setPage} emptyMessage="No online orders found in this view." columns={[
                 {
                     key: 'ord',
                     header: 'Order #',
@@ -193,37 +287,60 @@ export function ShopOrdersPage() {
                 },
                 {
                     key: 'status',
-                    header: 'Status',
+                    header: 'Accepted By / Status',
                     render: (o) => (<div className="space-y-1">
                   <StatusBadge status={o.orderStatus}/>
-                  {o.pickupOtp && o.orderStatus === 'READY_FOR_PICKUP' && (<p className="text-[11px] font-mono text-[#166534]">Pickup Ready</p>)}
+                  {o.isOpenPool ? (<span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                      Open Pool — Accept Now
+                    </span>) : o.acceptedByLocationName ? (<span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${o.isMine ? 'bg-emerald-100 text-[#14532D]' : 'bg-slate-100 text-slate-700'}`}>
+                      {o.acceptedByLocationType === 'PLANT' ? <Building2 className="h-3 w-3"/> : <Store className="h-3 w-3"/>}
+                      {o.isMine ? `Us (${o.acceptedByLocationName})` : `Accepted by: ${o.acceptedByLocationName}`}
+                    </span>) : null}
+                  {o.isMine && o.pickupOtp && o.orderStatus === 'READY_FOR_PICKUP' && (<p className="text-[11px] font-mono text-[#166534]">Pickup Ready</p>)}
                 </div>),
                 },
                 {
                     key: 'act',
                     header: 'Workflow Actions',
-                    render: (o) => (<div className="flex flex-wrap gap-1.5">
-                  {o.orderStatus === 'ASSIGNED' && (<>
-                      <button onClick={() => handleAccept(o._id)} className="btn-primary px-2.5 py-1 text-xs">
-                        <Check className="h-3.5 w-3.5"/> Accept
-                      </button>
-                      <button onClick={() => setRejectTarget(o)} className="btn-danger px-2.5 py-1 text-xs">
-                        <X className="h-3.5 w-3.5"/> Reject
-                      </button>
-                    </>)}
-                  {o.fulfillmentType === 'DELIVERY' && ['ACCEPTED', 'PREPARING'].includes(o.orderStatus) && (<button onClick={() => setAssignDelTarget(o)} className="btn-secondary px-2.5 py-1 text-xs">
-                      <Truck className="h-3.5 w-3.5"/> {o.deliveryBoyId ? 'Reassign' : 'Assign Delivery'}
-                    </button>)}
-                  {o.fulfillmentType === 'DELIVERY' && o.paymentMethod === 'COD' && o.orderStatus === 'DELIVERED' && o.paymentStatus !== 'PAID' && (<button onClick={() => handleConfirmCod(o._id)} className="btn-primary px-2.5 py-1 text-xs">
-                      <CheckCircle2 className="h-3.5 w-3.5"/> Confirm COD Cash
-                    </button>)}
-                  {o.fulfillmentType === 'PICKUP' && o.orderStatus === 'ACCEPTED' && (<button onClick={() => handleReadyPickup(o._id)} className="btn-primary px-2.5 py-1 text-xs">
-                      Mark Ready for Pickup
-                    </button>)}
-                  {o.fulfillmentType === 'PICKUP' && o.orderStatus === 'READY_FOR_PICKUP' && (<button onClick={() => setPickupTarget(o)} className="btn-primary px-2.5 py-1 text-xs">
-                      <KeyRound className="h-3.5 w-3.5"/> Verify Pickup OTP
-                    </button>)}
-                </div>),
+                    render: (o) => {
+                        if (o.isOpenPool) {
+                            return (<div className="flex flex-wrap gap-1.5">
+                          <button disabled={busyAction} onClick={() => handleAccept(o._id)} className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50">
+                            <Check className="h-3.5 w-3.5"/> Accept Order
+                          </button>
+                        </div>);
+                        }
+                        if (!o.isMine) {
+                            return (<span className="inline-block rounded bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                          Handled by {o.acceptedByLocationName || 'Other Location'}
+                        </span>);
+                        }
+                        return (<div className="flex flex-wrap gap-1.5">
+                      {o.orderStatus === 'ASSIGNED' && (<>
+                          <button disabled={busyAction} onClick={() => handleAccept(o._id)} className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50">
+                            <Check className="h-3.5 w-3.5"/> Accept
+                          </button>
+                          <button disabled={busyAction} onClick={() => setRejectTarget(o)} className="btn-danger px-2.5 py-1 text-xs disabled:opacity-50">
+                            <X className="h-3.5 w-3.5"/> Reject
+                          </button>
+                        </>)}
+                      {o.fulfillmentType === 'DELIVERY' && ['ACCEPTED', 'PREPARING'].includes(o.orderStatus) && (<button disabled={busyAction} onClick={() => setAssignDelTarget(o)} className="btn-secondary px-2.5 py-1 text-xs disabled:opacity-50">
+                          <Truck className="h-3.5 w-3.5"/> {o.deliveryBoyId ? 'Reassign' : 'Assign Delivery'}
+                        </button>)}
+                      {o.fulfillmentType === 'DELIVERY' && o.paymentMethod === 'COD' && o.orderStatus === 'DELIVERED' && o.paymentStatus !== 'PAID' && (<button disabled={busyAction} onClick={() => handleConfirmCod(o._id)} className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50">
+                          <CheckCircle2 className="h-3.5 w-3.5"/> Confirm COD Cash
+                        </button>)}
+                      {o.fulfillmentType === 'PICKUP' && o.orderStatus === 'ACCEPTED' && (<button disabled={busyAction} onClick={() => handleReadyPickup(o._id)} className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50">
+                          Mark Ready for Pickup
+                        </button>)}
+                      {o.fulfillmentType === 'PICKUP' && o.orderStatus === 'READY_FOR_PICKUP' && (<button disabled={busyAction} onClick={() => setPickupTarget(o)} className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50">
+                          <KeyRound className="h-3.5 w-3.5"/> Verify Pickup OTP
+                        </button>)}
+                      {['ASSIGNED', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'].includes(o.orderStatus) && (<button disabled={busyAction} onClick={() => setCancelTarget(o)} className="btn-danger px-2.5 py-1 text-xs disabled:opacity-50">
+                          <X className="h-3.5 w-3.5"/> Cancel
+                        </button>)}
+                    </div>);
+                    },
                 },
             ]}/>)}
 
@@ -251,10 +368,10 @@ export function ShopOrdersPage() {
                     key: 'act',
                     header: 'Verification',
                     render: (v) => v.status === 'SUBMITTED' ? (<div className="flex gap-2">
-                    <button onClick={() => handleVerifyUpi(v._id, 'VERIFIED')} className="btn-primary px-2.5 py-1 text-xs">
+                    <button disabled={busyAction} onClick={() => handleVerifyUpi(v._id, 'VERIFIED')} className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50">
                       Verify & Credit Gala
                     </button>
-                    <button onClick={() => handleVerifyUpi(v._id, 'REJECTED')} className="btn-danger px-2.5 py-1 text-xs">
+                    <button disabled={busyAction} onClick={() => handleVerifyUpi(v._id, 'REJECTED')} className="btn-danger px-2.5 py-1 text-xs disabled:opacity-50">
                       Reject
                     </button>
                   </div>) : (<span className="text-xs text-[#64748B]">Reviewed</span>),
@@ -273,7 +390,24 @@ export function ShopOrdersPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setRejectTarget(null)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-danger">Confirm Rejection</button>
+            <button type="submit" disabled={busyAction} className="btn-danger disabled:opacity-50">{busyAction ? 'Submitting...' : 'Confirm Rejection'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Cancel Order Modal */}
+      <Modal open={Boolean(cancelTarget)} onClose={() => setCancelTarget(null)} title="Cancel Accepted Order">
+        <form onSubmit={handleCancelOrder} className="space-y-4">
+          <p className="text-sm text-[#64748B]">
+            Cancelling order <strong>{cancelTarget?.orderNumber}</strong> will release its reserved stock and reverse any verified Gala collection.
+          </p>
+          <div>
+            <label className="label-text">Cancellation Reason</label>
+            <input required value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} className="input-field" placeholder="e.g. Customer requested cancellation / item unavailable"/>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setCancelTarget(null)} className="btn-secondary">Back</button>
+            <button type="submit" disabled={busyAction} className="btn-danger disabled:opacity-50">{busyAction ? 'Cancelling...' : 'Confirm Cancel Order'}</button>
           </div>
         </form>
       </Modal>
@@ -290,7 +424,7 @@ export function ShopOrdersPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setAssignDelTarget(null)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Assign Delivery</button>
+            <button type="submit" disabled={busyAction} className="btn-primary disabled:opacity-50">{busyAction ? 'Assigning...' : 'Assign Delivery'}</button>
           </div>
         </form>
       </Modal>
@@ -307,7 +441,7 @@ export function ShopOrdersPage() {
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPickupTarget(null)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Verify & Complete Pickup</button>
+            <button type="submit" disabled={busyAction} className="btn-primary disabled:opacity-50">{busyAction ? 'Verifying...' : 'Verify & Complete Pickup'}</button>
           </div>
         </form>
       </Modal>

@@ -155,11 +155,10 @@ export function HomePage() {
         {loading ? (<div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
             {Array.from({ length: 5 }).map((_, i) => (<div key={i} className="h-60 animate-pulse rounded-2xl bg-slate-200/70"/>))}
           </div>) : bestSellers.length === 0 ? (<div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center text-xs text-[#64748B] sm:text-sm">
-            Products load nahi ho paaye. Kripya backend server check karein ya{' '}
+            Unable to load products. Please check the backend server or view the{' '}
             <Link to="/products" className="font-semibold text-[#134E2A] underline">
               Catalog page
-            </Link>{' '}
-            dekhein.
+            </Link>.
           </div>) : (<div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-5">
             {bestSellers.map((p) => (<StoreProductCard key={p._id} product={p}/>))}
           </div>)}
