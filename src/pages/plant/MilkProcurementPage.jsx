@@ -52,6 +52,37 @@ function buildFarmerWhatsAppUrl({ farmer, summary, collections, locationName }) 
   return `https://wa.me/?text=${encodeURIComponent(msg)}`;
 }
 
+function buildMilkEntryWhatsAppUrl({ farmer, entry, previousPending, locationName }) {
+  const isRejected = entry.qualityStatus === 'REJECTED';
+  const bill = isRejected ? 0 : Number(entry.totalAmount || 0);
+  const paid = isRejected || entry.paymentMethod === 'CREDIT' ? 0 : Number(entry.paidAmount || 0);
+  const updatedPending = Number((Number(previousPending || 0) + bill - paid).toFixed(2));
+  const msg = [
+    `*SUDDHANTA DAIRY - MILK COLLECTION RECEIPT*`,
+    ...(locationName ? [`Center: ${locationName}`] : []),
+    `Farmer: ${farmer.farmerCode ? `[${farmer.farmerCode}] ` : ''}${farmer.name} (${farmer.phone})`,
+    `--------------------------`,
+    `Date: ${formatDate(entry.collectionDate || new Date())} (${entry.shift})`,
+    `Milk: ${entry.milkType}`,
+    `Quantity: ${entry.quantityLitres} L`,
+    `Fat: ${entry.fatPercent}% | SNF: ${entry.snfPercent ?? 8.5}%`,
+    ...(isRejected
+      ? [`Quality: REJECTED`, `*Today Bill: ₹0.00*`]
+      : [
+          `Rate: ₹${Number(entry.ratePerLitre || 0).toFixed(2)}/L`,
+          `*Today Bill: ₹${bill.toFixed(2)}*`,
+          ...(paid > 0 ? [`Paid Now: ₹${paid.toFixed(2)} (${entry.paymentMethod})`] : [`Mode: Credit (Ledger)`]),
+        ]),
+    `--------------------------`,
+    `*Updated Pending Balance: ₹${updatedPending.toFixed(2)}*`,
+    `Thank you! - Suddhanta Dairy`,
+  ].join('\n');
+  const cleanPhone = (farmer.phone || '').replace(/\D/g, '');
+  if (cleanPhone.length === 10) return `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`;
+  if (cleanPhone.length === 12 && cleanPhone.startsWith('91')) return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
 export function MilkProcurementPage() {
   const { user } = useAppSelector((s) => s.auth);
   const dispatch = useAppDispatch();
@@ -111,6 +142,8 @@ export function MilkProcurementPage() {
   const [payNote, setPayNote] = useState('');
   const [paying, setPaying] = useState(false);
   const [submittingMilk, setSubmittingMilk] = useState(false);
+  const [autoWhatsAppOnSave, setAutoWhatsAppOnSave] = useState(true);
+  const [lastSavedWhatsApp, setLastSavedWhatsApp] = useState(null);
   const [savingFarmer, setSavingFarmer] = useState(false);
   const [savingRates, setSavingRates] = useState(false);
   const [shiftManuallyChanged, setShiftManuallyChanged] = useState(false);
@@ -252,6 +285,8 @@ export function MilkProcurementPage() {
 
       if (sRes.status === 'fulfilled') {
         setSuppliers(sRes.value.data.data || []);
+      } else {
+        dispatch(addToast({ type: 'error', message: getApiErrorMessage(sRes.reason) }));
       }
 
       if (rRes.status === 'fulfilled' && rRes.value) {
@@ -264,6 +299,8 @@ export function MilkProcurementPage() {
           looseMilkProductId: rd.looseMilkProductId || '',
         });
       }
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
       setLoading(false);
     }
@@ -377,6 +414,7 @@ export function MilkProcurementPage() {
     setEditingMilkId(null);
     setShiftManuallyChanged(false);
     setModalFarmerQuery('');
+    setLastSavedWhatsApp(null);
     milkIdempotencyKeyRef.current = generateMilkIdempotencyKey();
     setMilkForm(buildFreshMilkForm(getDefaultShiftByTime()));
     setMilkOpen(true);
@@ -486,6 +524,9 @@ export function MilkProcurementPage() {
       dispatch(addToast({ type: 'error', message: 'Fat % must be greater than 0 for accepted milk' }));
       return;
     }
+    const targetFarmer = selectedMilkFarmer;
+    const shouldOpenWhatsApp = !editingMilkId && autoWhatsAppOnSave && Boolean(targetFarmer);
+    const waTab = shouldOpenWhatsApp ? window.open('about:blank', '_blank') : null;
     submittingMilkRef.current = true;
     setSubmittingMilk(true);
     try {
@@ -523,7 +564,35 @@ export function MilkProcurementPage() {
       } else {
         const key = milkIdempotencyKeyRef.current || generateMilkIdempotencyKey();
         milkIdempotencyKeyRef.current = key;
-        await api.post('/plant/milk-collections', { ...locPayload, ...payload, idempotencyKey: key });
+        const saveRes = await api.post('/plant/milk-collections', { ...locPayload, ...payload, idempotencyKey: key });
+        const savedEntry = saveRes.data?.data?.entry || saveRes.data?.data || {
+          ...payload,
+          totalAmount: estimatedTotal,
+          paidAmount: payload.paymentMethod === 'CREDIT' ? 0 : (payload.paidAmount ?? estimatedTotal),
+          collectionDate: payload.collectionDate || new Date().toISOString(),
+        };
+        if (targetFarmer) {
+          const waUrl = buildMilkEntryWhatsAppUrl({
+            farmer: targetFarmer,
+            entry: savedEntry,
+            previousPending: targetFarmer.stats?.pendingBalance ?? 0,
+            locationName: rateInfo.locationName,
+          });
+          setLastSavedWhatsApp({
+            url: waUrl,
+            farmerName: targetFarmer.name,
+            amount: Number(savedEntry.totalAmount || 0),
+          });
+          if (shouldOpenWhatsApp) {
+            if (waTab && !waTab.closed) {
+              waTab.location.href = waUrl;
+            } else {
+              window.open(waUrl, '_blank', 'noopener,noreferrer');
+            }
+          }
+        } else if (waTab && !waTab.closed) {
+          waTab.close();
+        }
         dispatch(addToast({ type: 'success', message: 'Milk collection saved! Ready for next farmer entry.' }));
         milkIdempotencyKeyRef.current = generateMilkIdempotencyKey();
         setModalFarmerQuery('');
@@ -533,6 +602,9 @@ export function MilkProcurementPage() {
       }
       loadData();
     } catch (err) {
+      if (waTab && !waTab.closed) {
+        waTab.close();
+      }
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
       submittingMilkRef.current = false;
@@ -1267,6 +1339,30 @@ export function MilkProcurementPage() {
           <div className="rounded-lg bg-[#14532D] p-3 text-sm font-bold text-white">
             Farmer Bill Amount: {formatINR(estimatedTotal)}
           </div>
+
+          {!editingMilkId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-[#F0FDF4] px-3 py-2 text-xs">
+              <label className="flex items-center gap-2 font-semibold text-[#14532D]">
+                <input
+                  type="checkbox"
+                  checked={autoWhatsAppOnSave}
+                  onChange={(e) => setAutoWhatsAppOnSave(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#166534]"
+                />
+                Redirect to WhatsApp receipt after save
+              </label>
+              {lastSavedWhatsApp && (
+                <a
+                  href={lastSavedWhatsApp.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-bold text-[#166534] underline"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" /> Open Receipt ({lastSavedWhatsApp.farmerName})
+                </a>
+              )}
+            </div>
+          )}
 
           <div className="flex justify-end gap-2">
             <button
