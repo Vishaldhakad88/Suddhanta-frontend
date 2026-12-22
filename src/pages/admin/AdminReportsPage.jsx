@@ -3,17 +3,27 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis, } from 'recharts';
 import { DataTable } from '../../components/ui/DataTable';
 import { StatCard } from '../../components/ui/StatCard';
-import { api, getApiErrorMessage } from '../../services/api';
+import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { formatINR } from '../../utils/format';
 const istDateStr = (offsetDays = 0) => new Date(Date.now() + 5.5 * 3600000 - offsetDays * 86400000).toISOString().slice(0, 10);
+const getMonthRange = (offsetMonths = 0) => {
+    const now = new Date(Date.now() + 5.5 * 3600000);
+    const y = now.getUTCFullYear();
+    const m = now.getUTCMonth() + offsetMonths;
+    const start = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+    const end = offsetMonths === 0 ? istDateStr(0) : new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+    return { start, end };
+};
 export function AdminReportsPage() {
     const { user } = useAppSelector((s) => s.auth);
     const dispatch = useAppDispatch();
     const [tab, setTab] = useState('margin');
     const [startDate, setStartDate] = useState(() => istDateStr(29));
     const [endDate, setEndDate] = useState(() => istDateStr(0));
+    const [productId, setProductId] = useState('');
+    const [products, setProducts] = useState([]);
     const [shopId, setShopId] = useState('');
     const [plantId, setPlantId] = useState('');
     const [shops, setShops] = useState([]);
@@ -22,7 +32,16 @@ export function AdminReportsPage() {
     const [marginReport, setMarginReport] = useState(null);
     const [sortField, setSortField] = useState('grossProfit');
     const [loading, setLoading] = useState(true);
-    const loadReport = useCallback(async () => {
+    const [exporting, setExporting] = useState(false);
+    const isShopAdmin = user?.role === 'SHOP_ADMIN';
+    const loadReport = useCallback(async (signal) => {
+        if (!startDate || !endDate) {
+            return;
+        }
+        if (startDate > endDate) {
+            dispatch(addToast({ type: 'error', message: 'Start Date cannot be after End Date' }));
+            return;
+        }
         setLoading(true);
         try {
             const qs = new URLSearchParams({ startDate, endDate });
@@ -31,23 +50,30 @@ export function AdminReportsPage() {
             else if (plantId)
                 qs.set('plantId', plantId);
             const [sumRes, marRes] = await Promise.all([
-                api.get(`/reports/summary?${qs.toString()}`),
-                api.get(`/reports/product-margin?${qs.toString()}`),
+                api.get(`/reports/summary?${qs.toString()}`, { signal }),
+                api.get(`/reports/product-margin?${qs.toString()}`, { signal }),
             ]);
             setReport(sumRes.data.data);
             setMarginReport(marRes.data.data);
         }
         catch (err) {
+            if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED')
+                return;
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
         finally {
-            setLoading(false);
+            if (!signal?.aborted) {
+                setLoading(false);
+            }
         }
     }, [dispatch, startDate, endDate, shopId, plantId]);
     useEffect(() => {
-        loadReport();
+        const controller = new AbortController();
+        loadReport(controller.signal);
+        return () => controller.abort();
     }, [loadReport]);
     useEffect(() => {
+        api.get('/catalog/products?limit=200').then((res) => setProducts(res.data.data || [])).catch(() => {});
         if (user?.role === 'SUPER_ADMIN') {
             api.get('/admin/shops').then((res) => setShops(res.data.data || [])).catch(() => {});
             api.get('/admin/plants').then((res) => setPlants(res.data.data || [])).catch(() => {});
@@ -55,12 +81,24 @@ export function AdminReportsPage() {
     }, [user?.role]);
     const sortedProducts = useMemo(() => {
         const list = [...(marginReport?.products || [])];
+        if (productId) {
+            return list.filter((p) => String(p.productId) === String(productId));
+        }
         list.sort((a, b) => b[sortField] - a[sortField]);
         return list;
-    }, [marginReport, sortField]);
+    }, [marginReport, sortField, productId]);
     const downloadExport = async (format) => {
+        if (exporting)
+            return;
+        if (!startDate || !endDate || startDate > endDate) {
+            dispatch(addToast({ type: 'error', message: 'Please select a valid date range' }));
+            return;
+        }
+        setExporting(true);
         try {
             const qs = new URLSearchParams({ startDate, endDate, format });
+            if (productId)
+                qs.set('productId', productId);
             if (shopId)
                 qs.set('shopId', shopId);
             else if (plantId)
@@ -69,16 +107,29 @@ export function AdminReportsPage() {
             const url = URL.createObjectURL(res.data);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `suddhanta-report.${format}`;
+            a.download = `suddhanta-sales-${startDate}-to-${endDate}.${format}`;
+            document.body.appendChild(a);
             a.click();
-            URL.revokeObjectURL(url);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
         catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
+        }
+        finally {
+            setExporting(false);
         }
     };
     return (<div className="space-y-6">
-      <div className="card flex flex-wrap items-end justify-between gap-4 p-4">
+      <div className="card space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[#14532D]">Quick Period:</span>
+          <button type="button" onClick={() => { const t = istDateStr(0); setStartDate(t); setEndDate(t); }} className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#475569] hover:bg-[#F0FDF4]">Today</button>
+          <button type="button" onClick={() => { const r = getMonthRange(0); setStartDate(r.start); setEndDate(r.end); }} className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#475569] hover:bg-[#F0FDF4]">This Month</button>
+          <button type="button" onClick={() => { const r = getMonthRange(-1); setStartDate(r.start); setEndDate(r.end); }} className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#475569] hover:bg-[#F0FDF4]">Last Month</button>
+          <button type="button" onClick={() => { setStartDate(istDateStr(29)); setEndDate(istDateStr(0)); }} className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold text-[#475569] hover:bg-[#F0FDF4]">Last 30 Days</button>
+        </div>
+        <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-wrap items-end gap-3">
           <div>
             <label className="label-text">Start Date</label>
@@ -87,6 +138,13 @@ export function AdminReportsPage() {
           <div>
             <label className="label-text">End Date</label>
             <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="input-field"/>
+          </div>
+          <div>
+            <label className="label-text">Filter Product</label>
+            <select value={productId} onChange={(e) => setProductId(e.target.value)} className="input-field">
+              <option value="">All Products</option>
+              {products.map((p) => (<option key={p._id} value={p._id}>{p.name} ({p.unit})</option>))}
+            </select>
           </div>
           {user?.role === 'SUPER_ADMIN' && (<div className="flex flex-wrap gap-3">
               <div>
@@ -115,15 +173,16 @@ export function AdminReportsPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => downloadExport('xlsx')} className="btn-secondary text-xs">
+          <button disabled={exporting} onClick={() => downloadExport('xlsx')} className="btn-secondary text-xs disabled:opacity-50">
             <FileSpreadsheet className="h-4 w-4 text-emerald-700"/> Export Excel
           </button>
-          <button onClick={() => downloadExport('pdf')} className="btn-secondary text-xs">
-            <Download className="h-4 w-4 text-red-600"/> Export PDF
+          <button disabled={exporting} onClick={() => downloadExport('pdf')} className="btn-secondary text-xs disabled:opacity-50">
+            <Download className="h-4 w-4 text-red-600"/> Sales PDF
           </button>
           <button onClick={() => window.print()} className="btn-primary text-xs">
             <Printer className="h-4 w-4"/> Print Report
           </button>
+        </div>
         </div>
       </div>
 
@@ -204,7 +263,7 @@ export function AdminReportsPage() {
                     </p>
                   </div>),
                 },
-                {
+                ...(!isShopAdmin ? [{
                     key: 'cost',
                     header: 'Cost vs Sell / Unit',
                     render: (r) => (<div className="text-xs">
@@ -217,7 +276,7 @@ export function AdminReportsPage() {
                     </p>
                     <p className="text-[10px] text-[#64748B]">{r.costSource === 'PRODUCTION' ? 'Batch Making Cost' : 'Catalog Cost'}</p>
                   </div>),
-                },
+                }] : []),
                 {
                     key: 'sold',
                     header: 'Qty Sold',

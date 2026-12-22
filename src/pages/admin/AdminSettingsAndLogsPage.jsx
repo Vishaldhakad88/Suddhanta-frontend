@@ -12,9 +12,11 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
   const isLogsView = initialTab === 'logs';
 
   const [settings, setSettings] = useState(null);
+  const [initialNextInv, setInitialNextInv] = useState(null);
   const [logs, setLogs] = useState([]);
   const [logSearch, setLogSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -24,7 +26,9 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
         setLogs(lRes.data.data || []);
       } else {
         const sRes = await api.get('/admin/settings');
-        setSettings(sRes.data.data);
+        const data = sRes.data.data;
+        setSettings(data);
+        setInitialNextInv(data?.nextInvoiceNumber ?? 1001);
       }
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
@@ -39,12 +43,43 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!settings) return;
+    if (!settings || saving) return;
+    const delivery = Number(settings.defaultDeliveryCharge);
+    const minOrder = Number(settings.minOrderAmount);
+    const freeThreshold = Number(settings.freeDeliveryThreshold);
+    const nextInv = Number(settings.nextInvoiceNumber);
+    if (!Number.isFinite(delivery) || delivery < 0 || !Number.isFinite(minOrder) || minOrder < 0 || !Number.isFinite(freeThreshold) || freeThreshold < 0) {
+      dispatch(addToast({ type: 'error', message: 'Delivery charges and order thresholds must be 0 or greater' }));
+      return;
+    }
+    if (!Number.isInteger(nextInv) || nextInv < 1) {
+      dispatch(addToast({ type: 'error', message: 'Next Invoice Number must be a whole number (minimum 1)' }));
+      return;
+    }
+    setSaving(true);
     try {
-      await api.put('/admin/settings', settings);
+      const payload = {
+        ...settings,
+        defaultDeliveryCharge: delivery,
+        minOrderAmount: minOrder,
+        freeDeliveryThreshold: freeThreshold,
+      };
+      if (nextInv === initialNextInv) {
+        delete payload.nextInvoiceNumber;
+      } else {
+        payload.nextInvoiceNumber = nextInv;
+      }
+      const res = await api.put('/admin/settings', payload);
+      const saved = res.data?.data;
+      if (saved) {
+        setSettings((prev) => ({ ...prev, ...saved }));
+        setInitialNextInv(saved.nextInvoiceNumber ?? nextInv);
+      }
       dispatch(addToast({ type: 'success', message: 'Business settings saved' }));
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -173,9 +208,11 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
               <label className="label-text">Default Delivery Charge (₹)</label>
               <input
                 type="number"
-                value={settings.defaultDeliveryCharge ?? 0}
+                min={0}
+                step="0.01"
+                value={settings.defaultDeliveryCharge ?? ''}
                 onChange={(e) =>
-                  setSettings({ ...settings, defaultDeliveryCharge: Number(e.target.value) })
+                  setSettings({ ...settings, defaultDeliveryCharge: e.target.value })
                 }
                 className="input-field"
               />
@@ -184,9 +221,11 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
               <label className="label-text">Min Order Amount (₹)</label>
               <input
                 type="number"
-                value={settings.minOrderAmount ?? 0}
+                min={0}
+                step="0.01"
+                value={settings.minOrderAmount ?? ''}
                 onChange={(e) =>
-                  setSettings({ ...settings, minOrderAmount: Number(e.target.value) })
+                  setSettings({ ...settings, minOrderAmount: e.target.value })
                 }
                 className="input-field"
               />
@@ -195,20 +234,50 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
               <label className="label-text">Free Delivery Above (₹)</label>
               <input
                 type="number"
-                value={settings.freeDeliveryThreshold ?? 0}
+                min={0}
+                step="0.01"
+                value={settings.freeDeliveryThreshold ?? ''}
                 onChange={(e) =>
-                  setSettings({ ...settings, freeDeliveryThreshold: Number(e.target.value) })
+                  setSettings({ ...settings, freeDeliveryThreshold: e.target.value })
                 }
                 className="input-field"
               />
             </div>
             <div>
-              <label className="label-text">Invoice Prefix</label>
+              <label className="label-text">Invoice Prefix (leave blank for 1001, 1002...)</label>
               <input
-                value={settings.invoicePrefix || ''}
+                value={settings.invoicePrefix ?? ''}
                 onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value })}
                 className="input-field"
+                placeholder="e.g. SD or leave blank"
               />
+            </div>
+            <div>
+              <label className="label-text">Next Invoice Number (GST Sequence)</label>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={settings.nextInvoiceNumber ?? ''}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    nextInvoiceNumber: e.target.value,
+                  })
+                }
+                className="input-field font-mono"
+              />
+              <p className="mt-1 text-[11px] text-[#64748B]">
+                Next Bill Preview:{' '}
+                <strong className="font-mono text-[#14532D]">
+                  {(() => {
+                    const p = String(settings.invoicePrefix || '').trim().toUpperCase().replace(/-+$/, '');
+                    const n = Math.max(1, parseInt(settings.nextInvoiceNumber || '1001', 10) || 1001);
+                    const fmt = (num) => (!p ? String(num) : p.endsWith('/') ? `${p}${num}` : `${p}-${num}`);
+                    return `${fmt(n)}, ${fmt(n + 1)}, ${fmt(n + 2)}`;
+                  })()}
+                </strong>
+              </p>
             </div>
           </div>
 
@@ -236,8 +305,8 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
             </p>
           </div>
 
-          <button type="submit" className="btn-primary">
-            <Save className="h-4 w-4" /> Save Settings
+          <button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">
+            <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Settings'}
           </button>
         </form>
       )}

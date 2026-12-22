@@ -1,8 +1,8 @@
 import { ArrowLeft, CheckCircle2, Download, Droplets, Minus, Plus, Printer, Scale, Search, Share2, ShoppingBag, Trash2, } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveProductImage } from '../../components/customer/StoreProductCard';
 import { Modal } from '../../components/ui/Modal';
-import { api, getApiErrorMessage } from '../../services/api';
+import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { buildWhatsAppInvoiceUrl, formatDateTime, formatINR } from '../../utils/format';
@@ -25,6 +25,10 @@ export function PosBillingPage() {
     const [cashPaid, setCashPaid] = useState('0');
     const [onlinePaid, setOnlinePaid] = useState('0');
     const [submitting, setSubmitting] = useState(false);
+    const [qtyDrafts, setQtyDrafts] = useState({});
+    const [rupeesDrafts, setRupeesDrafts] = useState({});
+    const submittingRef = useRef(false);
+    const checkoutIdempotencyKeyRef = useRef('');
     const [completedInvoice, setCompletedInvoice] = useState(null);
     const [mobileTab, setMobileTab] = useState('products');
     const [looseMode, setLooseMode] = useState(false);
@@ -172,6 +176,16 @@ export function PosBillingPage() {
         }
     };
     const updateQty = (productId, qty) => {
+        setQtyDrafts((prev) => {
+            const next = { ...prev };
+            delete next[productId];
+            return next;
+        });
+        setRupeesDrafts((prev) => {
+            const next = { ...prev };
+            delete next[productId];
+            return next;
+        });
         if (!Number.isFinite(qty) || qty <= 0) {
             setCart(cart.filter((c) => c.product._id !== productId));
             return;
@@ -207,42 +221,58 @@ export function PosBillingPage() {
             subtotal += lineSub;
             tax += lineTax;
         }
-        const disc = Math.min(subtotal, Math.max(0, Number(discountAmount) || 0));
+        const rawDisc = Number(discountAmount || 0);
+        const disc = Number.isFinite(rawDisc) ? Math.min(subtotal, Math.max(0, rawDisc)) : 0;
         const taxAfterDisc = subtotal > 0 ? tax * Math.max(0, (subtotal - disc) / subtotal) : 0;
         const grandTotal = Math.max(0, subtotal - disc + taxAfterDisc);
         return { subtotal, tax: taxAfterDisc, disc, grandTotal };
     }, [cart, discountAmount, taxEnabled]);
     const handleCheckout = async () => {
-        if (!cart.length || submitting)
+        if (!cart.length || submittingRef.current || submitting)
             return;
-        if (paymentMethod === 'SPLIT' && (Number(cashPaid || 0) < 0 || Number(onlinePaid || 0) < 0)) {
-            dispatch(addToast({ type: 'error', message: 'Split Cash/Online amounts cannot be negative' }));
-            return;
-        }
-        if (paymentMethod === 'SPLIT' && Number(cashPaid || 0) + Number(onlinePaid || 0) > totals.grandTotal + 0.001) {
-            dispatch(addToast({ type: 'error', message: `Paid amount cannot exceed bill total (${formatINR(totals.grandTotal)})` }));
+        const rawDisc = Number(discountAmount || 0);
+        if (discountAmount !== '' && (!Number.isFinite(rawDisc) || rawDisc < 0 || rawDisc > totals.subtotal + 0.001)) {
+            dispatch(addToast({ type: 'error', message: `Discount must be between ₹0 and ${formatINR(totals.subtotal)}` }));
             return;
         }
-        if ((paymentMethod === 'CREDIT' || (paymentMethod === 'SPLIT' && Number(cashPaid) + Number(onlinePaid) < totals.grandTotal - 0.01)) && !selectedCustomerId) {
+        const cashAmt = Number(cashPaid || 0);
+        const onlineAmt = Number(onlinePaid || 0);
+        if (paymentMethod === 'SPLIT') {
+            if (!Number.isFinite(cashAmt) || !Number.isFinite(onlineAmt) || cashAmt < 0 || onlineAmt < 0) {
+                dispatch(addToast({ type: 'error', message: 'Enter valid non-negative Cash and UPI split amounts' }));
+                return;
+            }
+            if (cashAmt + onlineAmt > totals.grandTotal + 0.001) {
+                dispatch(addToast({ type: 'error', message: `Paid amount cannot exceed bill total (${formatINR(totals.grandTotal)})` }));
+                return;
+            }
+        }
+        if ((paymentMethod === 'CREDIT' || (paymentMethod === 'SPLIT' && cashAmt + onlineAmt < totals.grandTotal - 0.01)) && !selectedCustomerId) {
             dispatch(addToast({ type: 'error', message: 'Select a registered customer for Credit billing' }));
             return;
         }
+        submittingRef.current = true;
         setSubmitting(true);
         try {
+            const idempKey = checkoutIdempotencyKeyRef.current || `pos-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            checkoutIdempotencyKeyRef.current = idempKey;
             const res = await api.post('/pos/sales', {
-                idempotencyKey: `pos-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                idempotencyKey: idempKey,
                 customerId: selectedCustomerId || null,
                 customerName: walkInName || undefined,
                 customerPhone: walkInPhone || undefined,
                 discountAmount: totals.disc,
                 paymentMethod,
-                cashPaidAmount: paymentMethod === 'SPLIT' ? Number(cashPaid || 0) : 0,
-                onlinePaidAmount: paymentMethod === 'SPLIT' ? Number(onlinePaid || 0) : 0,
+                cashPaidAmount: paymentMethod === 'SPLIT' ? cashAmt : 0,
+                onlinePaidAmount: paymentMethod === 'SPLIT' ? onlineAmt : 0,
                 items: cart.map((c) => ({ productId: c.product._id, quantity: c.quantity })),
             });
             const inv = res.data.data.invoice;
+            checkoutIdempotencyKeyRef.current = '';
             setCompletedInvoice(inv);
             setCart([]);
+            setQtyDrafts({});
+            setRupeesDrafts({});
             setDiscountAmount('0');
             setPaymentMethod('CASH');
             setCashPaid('0');
@@ -258,6 +288,7 @@ export function PosBillingPage() {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
         finally {
+            submittingRef.current = false;
             setSubmitting(false);
         }
     };
@@ -268,11 +299,13 @@ export function PosBillingPage() {
             const a = document.createElement('a');
             a.href = url;
             a.download = `${invoiceNumber}.pdf`;
+            document.body.appendChild(a);
             a.click();
-            URL.revokeObjectURL(url);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
         catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
         }
     };
     const switchMobileTab = (nextTab) => {
@@ -313,7 +346,7 @@ export function PosBillingPage() {
                 Quick +1
               </button>
               <button type="button" onClick={() => setLooseMode(true)} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition ${looseMode ? 'bg-[#14532D] text-white shadow-sm' : 'text-[#64748B]'}`}>
-                <Scale className="h-3.5 w-3.5"/> Khula (₹ / ml)
+                <Scale className="h-3.5 w-3.5"/> Loose (₹ / ml)
               </button>
             </div>
           </div>
@@ -425,10 +458,28 @@ export function PosBillingPage() {
                         <button type="button" onClick={() => updateQty(line.product._id, isLooseUnit ? (line.quantity <= 0.25 ? 0 : line.quantity - (line.quantity <= 1 ? 0.25 : 0.5)) : line.quantity - 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] hover:bg-slate-100">
                           <Minus className="h-3.5 w-3.5"/>
                         </button>
-                        <input type="number" step="any" min="0.001" value={line.quantity} onChange={(e) => {
+                        <input type="number" step="any" min="0.001" value={qtyDrafts[line.product._id] !== undefined ? qtyDrafts[line.product._id] : line.quantity} onChange={(e) => {
+                    const raw = e.target.value;
+                    setQtyDrafts((prev) => ({ ...prev, [line.product._id]: raw }));
+                    const val = parseFloat(raw);
+                    if (!Number.isNaN(val) && val > 0) {
+                        const avail = line.product.availableStock || 0;
+                        if (val <= avail) {
+                            setCart(cart.map((c) => (c.product._id === line.product._id ? { ...c, quantity: Number(val.toFixed(4)) } : c)));
+                        }
+                    }
+                }} onBlur={(e) => {
                     const val = parseFloat(e.target.value);
-                    if (!Number.isNaN(val) && val > 0)
+                    if (Number.isFinite(val) && val > 0) {
                         updateQty(line.product._id, val);
+                    }
+                    else {
+                        setQtyDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[line.product._id];
+                            return next;
+                        });
+                    }
                 }} className="w-16 rounded-lg border border-[#E5E7EB] py-1 text-center text-xs font-semibold"/>
                         <button type="button" onClick={() => updateQty(line.product._id, isLooseUnit ? line.quantity + (line.quantity < 1 ? 0.25 : 0.5) : line.quantity + 1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5E7EB] hover:bg-slate-100">
                           <Plus className="h-3.5 w-3.5"/>
@@ -456,10 +507,20 @@ export function PosBillingPage() {
                           </button>))}
                         <div className="ml-auto flex items-center gap-1">
                           <span className="text-[10px] font-semibold text-[#64748B]">₹</span>
-                          <input type="number" min="1" step="1" placeholder="Amt" onChange={(e) => {
+                          <input type="number" min="1" step="any" placeholder="Amt" value={rupeesDrafts[line.product._id] ?? ''} onChange={(e) => {
+                    const raw = e.target.value;
+                    setRupeesDrafts((prev) => ({ ...prev, [line.product._id]: raw }));
+                }} onBlur={(e) => {
                     const rupees = parseFloat(e.target.value);
-                    if (!Number.isNaN(rupees) && rupees > 0)
+                    if (Number.isFinite(rupees) && rupees > 0)
                         updateQtyByRupees(line.product._id, rupees);
+                }} onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const rupees = parseFloat(e.currentTarget.value);
+                        if (Number.isFinite(rupees) && rupees > 0)
+                            updateQtyByRupees(line.product._id, rupees);
+                    }
                 }} className="w-14 rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#1F2937]"/>
                           <button type="button" onClick={() => openLoosePad(line.product)} className="rounded border border-[#166534]/30 bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#166534] hover:bg-[#F0FDF4]">
                             Pad
@@ -480,6 +541,9 @@ export function PosBillingPage() {
                 const cust = customers.find((x) => x._id === cid);
                 if (cust && cust.outstandingBalance < 0) {
                     setPaymentMethod('CREDIT');
+                }
+                else if (!cid && paymentMethod === 'CREDIT') {
+                    setPaymentMethod('CASH');
                 }
             }} className="input-field">
                 <option value="">Walk-in Customer</option>
@@ -563,7 +627,7 @@ export function PosBillingPage() {
         </div>)}
 
       {/* Khula / Loose Milk Quick Calculator Modal */}
-      <Modal open={Boolean(looseTarget)} onClose={() => setLooseTarget(null)} title={`Khula Sale — ${looseTarget?.name || ''}`} maxWidth="max-w-md">
+      <Modal open={Boolean(looseTarget)} onClose={() => setLooseTarget(null)} title={`Loose Sale — ${looseTarget?.name || ''}`} maxWidth="max-w-md">
         {looseTarget && (<form onSubmit={handleConfirmLoose} className="space-y-4">
             <div className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-[#F8F9F7] px-3.5 py-2.5 text-xs">
               <div>

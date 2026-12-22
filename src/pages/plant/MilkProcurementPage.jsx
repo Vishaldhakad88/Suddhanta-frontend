@@ -152,6 +152,8 @@ export function MilkProcurementPage() {
   const fatInputRef = useRef(null);
   const submittingMilkRef = useRef(false);
   const savingFarmerRef = useRef(false);
+  const payingFarmerRef = useRef(false);
+  const payIdempotencyKeyRef = useRef('');
   const milkIdempotencyKeyRef = useRef('');
   const generateMilkIdempotencyKey = () => `milk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -289,7 +291,15 @@ export function MilkProcurementPage() {
         dispatch(addToast({ type: 'error', message: getApiErrorMessage(sRes.reason) }));
       }
 
-      if (rRes.status === 'fulfilled' && rRes.value) {
+      if (!canQueryRates) {
+        setRateInfo({
+          locationName: '',
+          milkFatRates: { cowRatePerFat: 7.5, buffaloRatePerFat: 8.5, mixedRatePerFat: 8.0 },
+          looseMilkProductId: '',
+          availableMilkLitres: 0,
+          milkProducts: [],
+        });
+      } else if (rRes.status === 'fulfilled' && rRes.value) {
         const rd = rRes.value.data.data;
         setRateInfo(rd);
         setRateForm({
@@ -308,10 +318,10 @@ export function MilkProcurementPage() {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      setDebouncedTableSearch(tab === 'collections' ? tableSearch : '');
+      setDebouncedTableSearch(tableSearch.trim());
     }, 250);
     return () => clearTimeout(t);
-  }, [tableSearch, tab]);
+  }, [tableSearch]);
 
   useEffect(() => {
     loadData();
@@ -485,7 +495,7 @@ export function MilkProcurementPage() {
     setDeletingPayment(true);
     try {
       await api.delete(`/plant/farmers/${ledgerData.supplier._id}/payments/${deletePaymentTarget._id}`);
-      dispatch(addToast({ type: 'success', message: 'Farmer payment deleted & Gala/balance updated' }));
+      dispatch(addToast({ type: 'success', message: 'Farmer payment deleted & Register/balance updated' }));
       await openFarmerLedger(ledgerData.supplier._id);
       setDeletePaymentTarget(null);
       loadData();
@@ -500,7 +510,11 @@ export function MilkProcurementPage() {
     if (field === 'shift') setShiftManuallyChanged(true);
     setMilkForm((prev) => {
       const next = { ...prev, [field]: val };
-      if (field === 'milkType') {
+      if (field === 'qualityStatus' && val === 'REJECTED') {
+        next.paidAmount = '';
+      } else if (field === 'paymentMethod' && val === 'CREDIT') {
+        next.paidAmount = '';
+      } else if (field === 'milkType') {
         const rpf = getRatePerFatForType(val);
         next.ratePerFat = String(rpf);
         next.ratePerLitre = (Number(next.fatPercent || 0) * rpf).toFixed(2);
@@ -520,9 +534,33 @@ export function MilkProcurementPage() {
       dispatch(addToast({ type: 'error', message: 'Please search and select a Farmer first' }));
       return;
     }
-    if (milkForm.qualityStatus === 'ACCEPTED' && Number(milkForm.fatPercent) <= 0) {
+    const qtyNum = Number(milkForm.quantityLitres);
+    const fatNum = Number(milkForm.fatPercent);
+    const ratePerFatNum = Number(milkForm.ratePerFat || 0);
+    const ratePerLitreNum = Number(milkForm.ratePerLitre || 0);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      dispatch(addToast({ type: 'error', message: 'Quantity (Litres) must be greater than 0' }));
+      return;
+    }
+    if (!Number.isFinite(fatNum) || fatNum < 0 || fatNum > 15) {
+      dispatch(addToast({ type: 'error', message: 'Fat % must be between 0 and 15' }));
+      return;
+    }
+    if (milkForm.qualityStatus === 'ACCEPTED' && fatNum <= 0) {
       dispatch(addToast({ type: 'error', message: 'Fat % must be greater than 0 for accepted milk' }));
       return;
+    }
+    if (!Number.isFinite(ratePerFatNum) || ratePerFatNum < 0 || !Number.isFinite(ratePerLitreNum) || ratePerLitreNum < 0) {
+      dispatch(addToast({ type: 'error', message: 'Milk rates cannot be negative' }));
+      return;
+    }
+    const maxPayable = milkForm.qualityStatus === 'REJECTED' ? 0 : Number((qtyNum * ratePerLitreNum).toFixed(2));
+    if (milkForm.qualityStatus !== 'REJECTED' && milkForm.paymentMethod !== 'CREDIT' && milkForm.paidAmount !== '') {
+      const paidVal = Number(milkForm.paidAmount);
+      if (!Number.isFinite(paidVal) || paidVal < 0 || paidVal > maxPayable + 0.01) {
+        dispatch(addToast({ type: 'error', message: `Paid amount must be between ₹0 and ₹${maxPayable.toFixed(2)}` }));
+        return;
+      }
     }
     const targetFarmer = selectedMilkFarmer;
     const shouldOpenWhatsApp = !editingMilkId && autoWhatsAppOnSave && Boolean(targetFarmer);
@@ -547,13 +585,13 @@ export function MilkProcurementPage() {
         shift: milkForm.shift,
         milkType: milkForm.milkType,
         quantityLitres: Number(milkForm.quantityLitres),
-        fatPercent: Number(milkForm.fatPercent),
-        snfPercent: Number(milkForm.snfPercent || 8.5),
-        ratePerFat: Number(milkForm.ratePerFat || 0),
-        ratePerLitre: Number(milkForm.ratePerLitre || 0),
+        fatPercent: fatNum,
+        ...(milkForm.snfPercent !== '' ? { snfPercent: Number(milkForm.snfPercent) } : {}),
+        ratePerFat: ratePerFatNum,
+        ratePerLitre: ratePerLitreNum,
         qualityStatus: milkForm.qualityStatus,
         paymentMethod: milkForm.paymentMethod,
-        ...(milkForm.paymentMethod !== 'CREDIT' && milkForm.paidAmount !== '' ? { paidAmount: Number(milkForm.paidAmount) } : {}),
+        ...(milkForm.qualityStatus !== 'REJECTED' && milkForm.paymentMethod !== 'CREDIT' && milkForm.paidAmount !== '' ? { paidAmount: Number(milkForm.paidAmount) } : {}),
         notes: milkForm.notes,
       };
       if (editingMilkId) {
@@ -703,6 +741,7 @@ export function MilkProcurementPage() {
   const openFarmerLedger = async (supplierId) => {
     try {
       const res = await api.get(`/plant/farmers/${supplierId}/ledger`);
+      payIdempotencyKeyRef.current = `farmer-pay-${supplierId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setLedgerData(res.data.data);
       setPayAmount('');
       setPayNote('');
@@ -713,21 +752,37 @@ export function MilkProcurementPage() {
 
   const handlePayFarmer = async (e) => {
     e.preventDefault();
-    if (!ledgerData?.supplier?._id) return;
+    if (!ledgerData?.supplier?._id || payingFarmerRef.current || paying) return;
+    const payVal = Number(payAmount);
+    const maxDue = Number(ledgerData.summary?.pendingBalance || 0);
+    if (!Number.isFinite(payVal) || payVal <= 0) {
+      dispatch(addToast({ type: 'error', message: 'Enter a valid payment amount greater than 0' }));
+      return;
+    }
+    if (payVal > maxDue + 0.01) {
+      dispatch(addToast({ type: 'error', message: `Payment cannot exceed pending balance (${formatINR(maxDue)})` }));
+      return;
+    }
+    payingFarmerRef.current = true;
     setPaying(true);
     try {
+      const idempKey = payIdempotencyKeyRef.current || `farmer-pay-${ledgerData.supplier._id}-${Date.now()}`;
+      payIdempotencyKeyRef.current = idempKey;
       await api.post(`/plant/farmers/${ledgerData.supplier._id}/pay`, {
-        amount: Number(payAmount),
+        amount: payVal,
         paymentMethod: payMethod,
         notes: payNote,
-        idempotencyKey: `farmer-pay-${ledgerData.supplier._id}-${Date.now()}`,
+        idempotencyKey: idempKey,
       });
-      dispatch(addToast({ type: 'success', message: 'Farmer payment recorded & Gala updated!' }));
+      dispatch(addToast({ type: 'success', message: 'Farmer payment recorded & Cash/Online Register updated!' }));
+      setPayAmount('');
+      setPayNote('');
       await openFarmerLedger(ledgerData.supplier._id);
       loadData();
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
+      payingFarmerRef.current = false;
       setPaying(false);
     }
   };
@@ -750,7 +805,18 @@ export function MilkProcurementPage() {
 
         <div className="flex flex-wrap gap-2">
           {canEditFatRates && (
-            <button onClick={() => setRateModalOpen(true)} className="btn-secondary">
+            <button
+              onClick={() => {
+                setRateForm({
+                  cowRatePerFat: String(rateInfo.milkFatRates?.cowRatePerFat ?? 7.5),
+                  buffaloRatePerFat: String(rateInfo.milkFatRates?.buffaloRatePerFat ?? 8.5),
+                  mixedRatePerFat: String(rateInfo.milkFatRates?.mixedRatePerFat ?? 8.0),
+                  looseMilkProductId: rateInfo.looseMilkProductId || '',
+                });
+                setRateModalOpen(true);
+              }}
+              className="btn-secondary"
+            >
               <Settings2 className="h-4 w-4" /> Set Fat Rates (₹/Fat)
             </button>
           )}
@@ -905,7 +971,7 @@ export function MilkProcurementPage() {
             },
             {
               key: 'sup',
-              header: 'Kisan (Farmer)',
+              header: 'Farmer',
               render: (m) => (
                 <button
                   type="button"
@@ -1017,7 +1083,7 @@ export function MilkProcurementPage() {
             },
             {
               key: 'act',
-              header: 'Actions & Hisaab',
+              header: 'Actions & Ledger',
               render: (s) => (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -1029,7 +1095,7 @@ export function MilkProcurementPage() {
                     <Pencil className="h-3.5 w-3.5" /> Edit
                   </button>
                   <button type="button" onClick={() => openFarmerLedger(s._id)} className="btn-primary px-3 py-1.5 text-xs">
-                    <IndianRupee className="h-3.5 w-3.5" /> Hisaab / Pay
+                    <IndianRupee className="h-3.5 w-3.5" /> Ledger / Pay
                   </button>
                   <button
                     type="button"
@@ -1064,6 +1130,7 @@ export function MilkProcurementPage() {
                 type="button"
                 onClick={() => {
                   setMilkOpen(false);
+                  setEditingMilkId(null);
                   openAddFarmerModal();
                 }}
                 className="text-xs font-semibold text-[#166534] hover:underline"
@@ -1315,12 +1382,12 @@ export function MilkProcurementPage() {
             <div>
               <label className="label-text">Payment Mode</label>
               <select value={milkForm.paymentMethod} onChange={(e) => handleMilkFieldChange('paymentMethod', e.target.value)} className="input-field">
-                <option value="CREDIT">Credit (Hisaab)</option>
-                <option value="CASH">Cash (Gala)</option>
-                <option value="ONLINE">Online / UPI Gala</option>
+                <option value="CREDIT">Credit (Ledger)</option>
+                <option value="CASH">Cash Register</option>
+                <option value="ONLINE">Online / UPI Register</option>
               </select>
             </div>
-            {milkForm.paymentMethod !== 'CREDIT' && (
+            {milkForm.paymentMethod !== 'CREDIT' && milkForm.qualityStatus !== 'REJECTED' && (
               <div>
                 <label className="label-text">Paid Now (₹)</label>
                 <input
@@ -1446,7 +1513,7 @@ export function MilkProcurementPage() {
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setRateModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button type="submit" className="btn-primary">Save Fat Rates</button>
+            <button type="submit" disabled={savingRates} className="btn-primary disabled:opacity-50">{savingRates ? 'Saving...' : 'Save Fat Rates'}</button>
           </div>
         </form>
       </Modal>
@@ -1539,15 +1606,15 @@ export function MilkProcurementPage() {
                 <p className="text-[10px] text-[#64748B]">Avg Fat: {ledgerData.summary.avgFat}%</p>
               </div>
               <div className="rounded-lg border border-[#E5E7EB] bg-[#F0FDF4] p-3">
-                <p className="text-[11px] text-[#64748B]">Total Kamai</p>
+                <p className="text-[11px] text-[#64748B]">Total Earned</p>
                 <p className="text-base font-bold text-[#166534]">{formatINR(ledgerData.summary.totalEarned)}</p>
               </div>
-              <div className="rounded-lg border border-[#E5E7EB] bg-white p-3">
+              <div className="rounded-lg border border-white bg-white p-3">
                 <p className="text-[11px] text-[#64748B]">Total Paid</p>
                 <p className="text-base font-bold text-[#1F2937]">{formatINR(ledgerData.summary.totalPaid)}</p>
               </div>
               <div className="rounded-lg border border-red-200 bg-red-50 p-3">
-                <p className="text-[11px] text-red-700">Baaki Dena (Due)</p>
+                <p className="text-[11px] text-red-700">Pending Payable (Due)</p>
                 <p className="text-base font-bold text-red-700">{formatINR(ledgerData.summary.pendingBalance)}</p>
               </div>
             </div>
@@ -1567,14 +1634,14 @@ export function MilkProcurementPage() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100"
               >
-                <MessageCircle className="h-4 w-4" /> Send Hisaab on WhatsApp
+                <MessageCircle className="h-4 w-4" /> Send Ledger on WhatsApp
               </a>
             </div>
 
             {ledgerData.summary.pendingBalance > 0 && (
               <form onSubmit={handlePayFarmer} className="rounded-xl border border-emerald-200 bg-[#F0FDF4]/60 p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase text-[#14532D]">Pay Farmer (Gala Se Hisaab Chukayein)</h4>
+                  <h4 className="text-xs font-bold uppercase text-[#14532D]">Settle Farmer Balance</h4>
                   <button
                     type="button"
                     onClick={() => setPayAmount(String(ledgerData.summary.pendingBalance))}
@@ -1586,7 +1653,7 @@ export function MilkProcurementPage() {
                 <div className="grid gap-2 sm:grid-cols-4">
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0.01"
                     max={ledgerData.summary.pendingBalance}
                     required
@@ -1596,8 +1663,8 @@ export function MilkProcurementPage() {
                     className="input-field bg-white"
                   />
                   <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="input-field bg-white">
-                    <option value="CASH">Cash Gala</option>
-                    <option value="ONLINE">Online / UPI Gala</option>
+                    <option value="CASH">Cash Register</option>
+                    <option value="ONLINE">Online / UPI Register</option>
                   </select>
                   <input
                     placeholder="Note (optional)"

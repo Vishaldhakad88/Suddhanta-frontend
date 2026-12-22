@@ -88,7 +88,7 @@ const SHOP_NAV = [
     { to: '/shop/gala', label: 'Cash & Online Gala', icon: <Landmark className="h-4 w-4"/> },
     { to: '/shop/expenses', label: 'Shop Expenses', icon: <Wallet className="h-4 w-4"/> },
     { to: '/shop/purchases', label: 'Shop Purchases', icon: <ShoppingCart className="h-4 w-4"/> },
-    { to: '/shop/reports', label: 'Sales Reports', icon: <BarChart3 className="h-4 w-4"/> },
+    { to: '/shop/reports', label: 'Sales Reports', icon: <BarChart3 className="h-4 w-4"/>, roles: ['SHOP_ADMIN'] },
     { to: '/shop/staff', label: 'Shop Staff & Delivery', icon: <Users className="h-4 w-4"/>, roles: ['SHOP_ADMIN'] },
 ];
 const DELIVERY_NAV = [
@@ -350,7 +350,7 @@ export function App() {
                 <PurchasesPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
-        <Route path="/shop/reports" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>
+        <Route path="/shop/reports" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN']}>
               <DashboardLayout title="Shop Sales Reports" navItems={SHOP_NAV}>
                 <AdminReportsPage />
               </DashboardLayout>

@@ -70,13 +70,24 @@ export function ForgotPasswordPage() {
   const handleReset = async (e) => {
     e.preventDefault();
     if (loading) return;
+    if (!newPassword.trim() || newPassword.length < 6) {
+      dispatch(addToast({ type: 'error', message: 'Password must be at least 6 characters (not blank)' }));
+      return;
+    }
     if (newPassword !== confirmPassword) {
       dispatch(addToast({ type: 'error', message: 'New password and confirm password do not match' }));
       return;
     }
-    if (resetMode === 'otp' && !/^\d{6}$/.test(otp.trim())) {
-      dispatch(addToast({ type: 'error', message: 'Please enter the 6-digit OTP sent to your email' }));
-      return;
+    if (resetMode === 'otp') {
+      if (!email.trim()) {
+        dispatch(addToast({ type: 'error', message: 'Please enter your registered email address first' }));
+        setStep('request');
+        return;
+      }
+      if (!/^\d{6}$/.test(otp.trim())) {
+        dispatch(addToast({ type: 'error', message: 'Please enter the 6-digit OTP sent to your email' }));
+        return;
+      }
     }
     if (resetMode === 'token' && token.trim().length < 10) {
       dispatch(addToast({ type: 'error', message: 'Please enter a valid reset token' }));
@@ -233,18 +244,34 @@ export function ForgotPasswordPage() {
                   setStep('request');
                   setOtp('');
                   setToken('');
+                  setNewPassword('');
+                  setConfirmPassword('');
+                  setShowPassword(false);
                 }}
                 className="text-[#64748B] hover:text-[#1F2937] hover:underline"
               >
                 Use different email
               </button>
-              <button
-                type="button"
-                onClick={() => setResetMode((m) => (m === 'otp' ? 'token' : 'otp'))}
-                className="text-[#166534] hover:underline"
-              >
-                {resetMode === 'otp' ? 'Have a reset token?' : 'Use 6-digit OTP instead'}
-              </button>
+              {email.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => setResetMode((m) => (m === 'otp' ? 'token' : 'otp'))}
+                  className="text-[#166534] hover:underline"
+                >
+                  {resetMode === 'otp' ? 'Have a reset token?' : 'Use 6-digit OTP instead'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('request');
+                    setResetMode('otp');
+                  }}
+                  className="text-[#166534] hover:underline"
+                >
+                  Request Email OTP instead
+                </button>
+              )}
             </div>
           </form>
         )}

@@ -1,5 +1,6 @@
-import { AlertTriangle, Calculator, Droplets, Factory, IndianRupee, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Calculator, Droplets, Factory, IndianRupee, Pencil, Trash2, TrendingUp } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatCard } from '../../components/ui/StatCard';
@@ -17,6 +18,7 @@ export function ProductionPage() {
   const isPlantUser = ['PLANT_ADMIN', 'PLANT_STAFF'].includes(user?.role || '');
   const isPlantStaff = user?.role === 'PLANT_STAFF';
   const isStaff = ['PLANT_STAFF', 'SHOP_STAFF'].includes(user?.role || '');
+  const canManageProduction = ['SUPER_ADMIN', 'PLANT_ADMIN', 'SHOP_ADMIN'].includes(user?.role || '');
 
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
@@ -31,9 +33,17 @@ export function ProductionPage() {
   const [milkCostSource, setMilkCostSource] = useState('');
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingRow, setEditingRow] = useState(null);
+  const [modalTankLitres, setModalTankLitres] = useState(null);
+  const [modalTankRate, setModalTankRate] = useState(0);
+  const [modalTankFat, setModalTankFat] = useState(0);
+  const [modalRatePerFat, setModalRatePerFat] = useState(0);
+  const [modalCostSource, setModalCostSource] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const getInitialForm = (defaultMilkRate = 0, availableTank = null) => ({
+  const getInitialForm = (defaultMilkRate = 0, availableTank = null, defaultFat = 0) => ({
     locationType: isShopUser ? 'SHOP' : 'PLANT',
     plantId: user?.plantId || '',
     shopId: user?.shopId || '',
@@ -44,6 +54,9 @@ export function ProductionPage() {
     otherCost: '0',
     outputQuantity: '2',
     wastageQuantity: '0',
+    fatPercent: defaultFat > 0 ? String(defaultFat) : '',
+    snfPercent: '',
+    clrReading: '',
     expiryDate: '',
     notes: '',
   });
@@ -52,7 +65,28 @@ export function ProductionPage() {
   const formLocRef = useRef({ locationType: form.locationType, plantId: form.plantId, shopId: form.shopId });
   formLocRef.current = { locationType: form.locationType, plantId: form.plantId, shopId: form.shopId };
 
-  const loadMilkTank = useCallback(async (locType, pid, sid) => {
+  const loadMilkTank = useCallback(async (locType, pid, sid, target = 'both', preserveRate = false) => {
+    const applyModalTank = (litres, rate, fat, rpf, src) => {
+      setModalTankLitres(litres);
+      setModalTankRate(rate);
+      setModalTankFat(fat);
+      setModalRatePerFat(rpf);
+      setModalCostSource(src);
+      if (!preserveRate) {
+        setForm((prev) => ({
+          ...prev,
+          milkCostPerLitre: String(rate),
+          ...(prev.fatPercent === '' && fat > 0 ? { fatPercent: String(fat) } : {}),
+        }));
+      }
+    };
+    const applyPageTank = (litres, rate, fat, rpf, src) => {
+      setMilkTankLitres(litres);
+      setAvgMilkRate(rate);
+      setAvgMilkFat(fat);
+      setAvgRatePerFat(rpf);
+      setMilkCostSource(src);
+    };
     try {
       const qs = new URLSearchParams();
       if (user?.role === 'SUPER_ADMIN') {
@@ -60,33 +94,24 @@ export function ProductionPage() {
         if (locType === 'PLANT' && pid) qs.set('plantId', pid);
         if (locType === 'SHOP' && sid) qs.set('shopId', sid);
         if ((locType === 'PLANT' && !pid) || (locType === 'SHOP' && !sid)) {
-          setMilkTankLitres(0);
-          setAvgMilkFat(0);
-          setAvgRatePerFat(0);
-          setAvgMilkRate(0);
-          setMilkCostSource('');
-          setForm((prev) => ({ ...prev, milkCostPerLitre: '0' }));
+          if (target === 'page' || target === 'both') applyPageTank(0, 0, 0, 0, '');
+          if (target === 'modal' || target === 'both') applyModalTank(0, 0, 0, 0, '');
           return;
         }
       }
       const res = await api.get(`/plant/milk-rates?${qs.toString()}`);
       const d = res.data.data || {};
-      setMilkTankLitres(d.availableMilkLitres ?? 0);
+      const litres = d.availableMilkLitres ?? 0;
       const fat = Number(d.avgMilkFat || 0);
       const ratePerFat = Number(d.avgRatePerFat || 0);
       const computedFromFat = fat > 0 && ratePerFat > 0 ? Number((fat * ratePerFat).toFixed(2)) : 0;
       const rate = Number(d.avgMilkRatePerLitre || computedFromFat || 0);
-      setAvgMilkFat(fat);
-      setAvgRatePerFat(ratePerFat);
-      setAvgMilkRate(rate);
-      setMilkCostSource(d.milkCostSource || '');
-      setForm((prev) => ({ ...prev, milkCostPerLitre: String(rate) }));
+      const src = d.milkCostSource || '';
+      if (target === 'page' || target === 'both') applyPageTank(litres, rate, fat, ratePerFat, src);
+      if (target === 'modal' || target === 'both') applyModalTank(litres, rate, fat, ratePerFat, src);
     } catch {
-      setMilkTankLitres(0);
-      setAvgMilkRate(0);
-      setAvgMilkFat(0);
-      setAvgRatePerFat(0);
-      setForm((prev) => ({ ...prev, milkCostPerLitre: '0' }));
+      if (target === 'page' || target === 'both') applyPageTank(0, 0, 0, 0, '');
+      if (target === 'modal' || target === 'both') applyModalTank(0, 0, 0, 0, '');
     }
   }, [user?.role]);
 
@@ -120,9 +145,9 @@ export function ProductionPage() {
         if (nextPid !== cur.plantId || nextSid !== cur.shopId) {
           setForm((prev) => ({ ...prev, plantId: prev.plantId || nextPid, shopId: prev.shopId || nextSid }));
         }
-        loadMilkTank(cur.locationType, nextPid, nextSid);
+        loadMilkTank(cur.locationType, nextPid, nextSid, 'page', true);
       } else {
-        loadMilkTank(isShopUser ? 'SHOP' : 'PLANT', user?.plantId, user?.shopId);
+        loadMilkTank(isShopUser ? 'SHOP' : 'PLANT', user?.plantId, user?.shopId, 'page', true);
       }
     } finally {
       setLoading(false);
@@ -184,61 +209,148 @@ export function ProductionPage() {
   }, [rows]);
 
   const openModal = () => {
+    setEditingRow(null);
+    const defaultLocType = isShopUser ? 'SHOP' : 'PLANT';
+    const nextPid = form.plantId || user?.plantId || plants[0]?._id || '';
+    const nextSid = form.shopId || user?.shopId || shops[0]?._id || '';
     const resolvedRate = avgMilkRate || (avgMilkFat > 0 && avgRatePerFat > 0 ? Number((avgMilkFat * avgRatePerFat).toFixed(2)) : 0);
-    setForm((prev) => ({
-      ...getInitialForm(resolvedRate, milkTankLitres),
-      locationType: prev.locationType,
-      plantId: prev.plantId || user?.plantId || '',
-      shopId: prev.shopId || user?.shopId || '',
-    }));
+    setForm({
+      ...getInitialForm(resolvedRate, milkTankLitres, avgMilkFat),
+      locationType: user?.role === 'SUPER_ADMIN' ? (form.locationType || 'PLANT') : defaultLocType,
+      plantId: nextPid,
+      shopId: nextSid,
+    });
+    setModalTankLitres(null);
     setModalOpen(true);
+    loadMilkTank(user?.role === 'SUPER_ADMIN' ? (form.locationType || 'PLANT') : defaultLocType, nextPid, nextSid, 'modal', false);
   };
 
-  const isTankEmpty = milkTankLitres !== null && milkTankLitres <= 0;
-  const isInsufficientMilk = milkTankLitres !== null && Number(form.inputMilkLitres || 0) > milkTankLitres;
+  const openEditModal = (r) => {
+    const locType = r.locationType || (r.shopId ? 'SHOP' : 'PLANT');
+    const pid = r.plantId?._id || r.plantId || '';
+    const sid = r.shopId?._id || r.shopId || '';
+    setEditingRow(r);
+    setModalTankLitres(null);
+    setForm({
+      locationType: locType,
+      plantId: pid,
+      shopId: sid,
+      productId: r.productId?._id || r.productId || '',
+      batchNumber: r.batchNumber || '',
+      inputMilkLitres: String(r.inputMilkLitres ?? 0),
+      milkCostPerLitre: String(r.milkCostPerLitre ?? 0),
+      otherCost: String(r.otherCost ?? 0),
+      outputQuantity: String(r.outputQuantity ?? 0),
+      wastageQuantity: String(r.wastageQuantity ?? 0),
+      fatPercent: r.fatPercent !== null && r.fatPercent !== undefined ? String(r.fatPercent) : '',
+      snfPercent: r.snfPercent !== null && r.snfPercent !== undefined ? String(r.snfPercent) : '',
+      clrReading: r.clrReading !== null && r.clrReading !== undefined ? String(r.clrReading) : '',
+      expiryDate: r.expiryDate ? new Date(r.expiryDate).toISOString().slice(0, 10) : '',
+      notes: r.notes || '',
+    });
+    setModalOpen(true);
+    loadMilkTank(locType, pid, sid, 'modal', true);
+  };
+
+  const activeModalTank = modalTankLitres !== null ? modalTankLitres : milkTankLitres;
+  const effectiveTankLimit =
+    activeModalTank === null
+      ? null
+      : Number((activeModalTank + (editingRow ? Number(editingRow.inputMilkLitres || 0) : 0)).toFixed(2));
+  const isTankEmpty = !editingRow && activeModalTank !== null && activeModalTank <= 0;
+  const isInsufficientMilk = effectiveTankLimit !== null && Number(form.inputMilkLitres || 0) > effectiveTankLimit;
 
   const handleCreate = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    const milkQty = Number(form.inputMilkLitres);
+    const outQty = Number(form.outputQuantity);
+    const wasteQty = Number(form.wastageQuantity || 0);
+    const milkRate = Number(form.milkCostPerLitre || 0);
+    const extraCost = Number(form.otherCost || 0);
+    if (!Number.isFinite(milkQty) || milkQty <= 0 || !Number.isFinite(outQty) || outQty <= 0) {
+      dispatch(addToast({ type: 'error', message: 'Milk used and output quantity must be positive numbers' }));
+      return;
+    }
+    if (!Number.isFinite(wasteQty) || wasteQty < 0 || !Number.isFinite(milkRate) || milkRate < 0 || !Number.isFinite(extraCost) || extraCost < 0) {
+      dispatch(addToast({ type: 'error', message: 'Wastage, milk rate, and extra expense must be 0 or greater' }));
+      return;
+    }
+    for (const [label, raw] of [['Fat (%)', form.fatPercent], ['SNF (%)', form.snfPercent], ['CLR', form.clrReading]]) {
+      if (raw !== '') {
+        const val = Number(raw);
+        if (!Number.isFinite(val) || val < 0 || val > 100) {
+          dispatch(addToast({ type: 'error', message: `${label} must be between 0 and 100` }));
+          return;
+        }
+      }
+    }
     if (isTankEmpty) {
       dispatch(addToast({ type: 'error', message: 'No milk available in the tank (0 L)! Please record farmer milk procurement first.' }));
       return;
     }
     if (isInsufficientMilk) {
-      dispatch(addToast({ type: 'error', message: `Insufficient milk in tank! Available: ${milkTankLitres} L, Entered: ${form.inputMilkLitres} L.` }));
+      dispatch(addToast({ type: 'error', message: `Insufficient milk in tank! Available limit: ${effectiveTankLimit} L, Entered: ${form.inputMilkLitres} L.` }));
       return;
     }
     setSubmitting(true);
     try {
-      await api.post('/plant/production', {
-        locationType: isShopUser ? 'SHOP' : isPlantUser ? 'PLANT' : form.locationType,
-        plantId: (isPlantUser || form.locationType === 'PLANT') ? (form.plantId || user?.plantId) : null,
-        shopId: (isShopUser || form.locationType === 'SHOP') ? (form.shopId || user?.shopId) : null,
+      const commonPayload = {
         productId: form.productId,
         batchNumber: form.batchNumber || undefined,
         expiryDate: form.expiryDate || undefined,
-        inputMilkLitres: Number(form.inputMilkLitres),
+        inputMilkLitres: milkQty,
         ...(isStaff ? {} : {
-          milkCostPerLitre: Number(form.milkCostPerLitre),
-          otherCost: Number(form.otherCost || 0),
+          milkCostPerLitre: milkRate,
+          otherCost: extraCost,
           productionCost: liveCalc.totalCost,
         }),
-        outputQuantity: Number(form.outputQuantity),
-        wastageQuantity: Number(form.wastageQuantity || 0),
+        outputQuantity: outQty,
+        wastageQuantity: wasteQty,
+        fatPercent: form.fatPercent !== '' ? Number(form.fatPercent) : null,
+        snfPercent: form.snfPercent !== '' ? Number(form.snfPercent) : null,
+        clrReading: form.clrReading !== '' ? Number(form.clrReading) : null,
         notes: form.notes,
-      });
-      dispatch(addToast({
-        type: 'success',
-        message: isStaff
-          ? 'Production batch recorded: farmer milk deducted & stock added'
-          : 'Production batch recorded: milk deducted & product making cost updated',
-      }));
+      };
+      if (editingRow) {
+        await api.patch(`/plant/production/${editingRow._id}`, commonPayload);
+        dispatch(addToast({ type: 'success', message: 'Production batch updated & tank/stock synced' }));
+      } else {
+        await api.post('/plant/production', {
+          locationType: isShopUser ? 'SHOP' : isPlantUser ? 'PLANT' : form.locationType,
+          plantId: (isPlantUser || form.locationType === 'PLANT') ? (form.plantId || user?.plantId) : null,
+          shopId: (isShopUser || form.locationType === 'SHOP') ? (form.shopId || user?.shopId) : null,
+          ...commonPayload,
+        });
+        dispatch(addToast({
+          type: 'success',
+          message: isStaff
+            ? 'Production batch recorded: farmer milk deducted & stock added'
+            : 'Production batch recorded: milk deducted & product making cost updated',
+        }));
+      }
       setModalOpen(false);
+      setEditingRow(null);
       loadData();
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/plant/production/${deleteTarget._id}`);
+      dispatch(addToast({ type: 'success', message: 'Production batch deleted, stock reversed & milk restored to tank' }));
+      setDeleteTarget(null);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -277,7 +389,7 @@ export function ProductionPage() {
         />
         {!isStaff ? (
           <StatCard
-            title="Total Batch Cost (Lagat)"
+            title="Total Batch Cost"
             value={formatINR(pageStats.totalCost)}
             subtitle={`${rows.length} batches on this page`}
             icon={<Calculator className="h-5 w-5" />}
@@ -376,11 +488,38 @@ export function ProductionPage() {
               </div>
             ),
           },
+          {
+            key: 'fat',
+            header: 'Fat',
+            render: (r) => (
+              <span className="inline-block rounded bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                {r.fatPercent !== null && r.fatPercent !== undefined ? `${r.fatPercent}%` : '-'}
+              </span>
+            ),
+          },
+          {
+            key: 'snf',
+            header: 'SNF',
+            render: (r) => (
+              <span className="inline-block rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-[#14532D]">
+                {r.snfPercent !== null && r.snfPercent !== undefined ? `${r.snfPercent}%` : '-'}
+              </span>
+            ),
+          },
+          {
+            key: 'clr',
+            header: 'CLR',
+            render: (r) => (
+              <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-[#334155]">
+                {r.clrReading !== null && r.clrReading !== undefined ? r.clrReading : '-'}
+              </span>
+            ),
+          },
           ...(!isStaff
             ? [
                 {
                   key: 'cost',
-                  header: 'Making Cost (Lagat)',
+                  header: 'Making Cost',
                   render: (r) => (
                     <div className="text-xs">
                       <p className="font-bold text-[#1F2937]">{formatINR(r.productionCost)} total</p>
@@ -456,12 +595,40 @@ export function ProductionPage() {
               ]),
           { key: 'exp', header: 'Expiry', render: (r) => formatDate(r.expiryDate) },
           { key: 'st', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+          ...(canManageProduction
+            ? [
+                {
+                  key: 'actions',
+                  header: 'Actions',
+                  render: (r) => (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(r)}
+                        className="btn-secondary px-2 py-1 text-xs"
+                        title="Edit Production Batch"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(r)}
+                        className="inline-flex items-center justify-center rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        title="Delete Production Batch"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Create Production Batch" maxWidth="max-w-2xl">
+      <Modal open={modalOpen} onClose={() => { setModalOpen(false); setEditingRow(null); }} title={editingRow ? `Edit Production Batch (${editingRow.batchNumber})` : 'Create Production Batch'} maxWidth="max-w-2xl">
         <form onSubmit={handleCreate} className="space-y-4">
-          {user?.role === 'SUPER_ADMIN' && (
+          {user?.role === 'SUPER_ADMIN' && !editingRow && (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label-text">Location Type</label>
@@ -469,8 +636,10 @@ export function ProductionPage() {
                   value={form.locationType}
                   onChange={(e) => {
                     const nextType = e.target.value;
-                    setForm({ ...form, locationType: nextType });
-                    loadMilkTank(nextType, form.plantId, form.shopId);
+                    const nextPid = form.plantId || plants[0]?._id || '';
+                    const nextSid = form.shopId || shops[0]?._id || '';
+                    setForm({ ...form, locationType: nextType, plantId: nextPid, shopId: nextSid });
+                    loadMilkTank(nextType, nextPid, nextSid, 'modal', false);
                   }}
                   className="input-field bg-white"
                 >
@@ -486,7 +655,7 @@ export function ProductionPage() {
                     value={form.shopId}
                     onChange={(e) => {
                       setForm({ ...form, shopId: e.target.value });
-                      loadMilkTank('SHOP', null, e.target.value);
+                      loadMilkTank('SHOP', null, e.target.value, 'modal', false);
                     }}
                     className="input-field bg-white"
                   >
@@ -501,7 +670,7 @@ export function ProductionPage() {
                     value={form.plantId}
                     onChange={(e) => {
                       setForm({ ...form, plantId: e.target.value });
-                      loadMilkTank('PLANT', e.target.value, null);
+                      loadMilkTank('PLANT', e.target.value, null, 'modal', false);
                     }}
                     className="input-field bg-white"
                   >
@@ -535,19 +704,19 @@ export function ProductionPage() {
               <span>
                 {isTankEmpty
                   ? 'No milk is available in the tank (0 L)! Please add farmer milk collection in Milk Procurement first.'
-                  : `Insufficient milk in tank! Available Tank Stock: ${milkTankLitres} L, Required: ${form.inputMilkLitres} L.`}
+                  : `Insufficient milk in tank! Available Limit: ${effectiveTankLimit} L, Required: ${form.inputMilkLitres} L.`}
               </span>
             </div>
           )}
 
           <div className="rounded-lg border border-emerald-200 bg-[#F0FDF4]/60 px-3 py-2 text-[11px] text-[#14532D]">
-            {milkTankLitres !== null && (
-              <>Available Tank: <strong>{milkTankLitres} L</strong> • </>
+            {activeModalTank !== null && (
+              <>Available Tank: <strong>{activeModalTank} L</strong> • </>
             )}
-            Tank Avg Fat: <strong>{avgMilkFat}%</strong>
+            Tank Avg Fat: <strong>{modalTankLitres !== null ? modalTankFat : avgMilkFat}%</strong>
             {!isStaff && (
               <>
-                {' '}• Avg ₹/Fat: <strong>{formatINR(avgRatePerFat)}</strong> &rarr; Auto Milk Rate: <strong>{formatINR(form.milkCostPerLitre)} / L</strong>
+                {' '}• Avg ₹/Fat: <strong>{formatINR(modalTankLitres !== null ? modalRatePerFat : avgRatePerFat)}</strong> &rarr; Auto Milk Rate: <strong>{formatINR(form.milkCostPerLitre)} / L</strong>
               </>
             )}
           </div>
@@ -635,23 +804,88 @@ export function ProductionPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-3 gap-3 rounded-xl border border-[#E5E7EB] bg-[#FFFDF5] p-3">
+            <div>
+              <label className="label-text">Fat (%)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={form.fatPercent}
+                onChange={(e) => setForm({ ...form, fatPercent: e.target.value })}
+                className="input-field bg-white"
+                placeholder="e.g. 6.0"
+              />
+            </div>
+            <div>
+              <label className="label-text">SNF (%)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={form.snfPercent}
+                onChange={(e) => setForm({ ...form, snfPercent: e.target.value })}
+                className="input-field bg-white"
+                placeholder="e.g. 8.5"
+              />
+            </div>
+            <div>
+              <label className="label-text">CLR</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={form.clrReading}
+                onChange={(e) => setForm({ ...form, clrReading: e.target.value })}
+                className="input-field bg-white"
+                placeholder="e.g. 28"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="label-text">Production Notes</label>
             <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="input-field" placeholder="e.g. Fresh paneer from morning milk" />
           </div>
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>
+            <button type="button" onClick={() => { setModalOpen(false); setEditingRow(null); }} className="btn-secondary">Cancel</button>
             <button
               type="submit"
               disabled={isTankEmpty || isInsufficientMilk || submitting}
               className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {submitting ? 'Saving...' : isTankEmpty ? 'Tank Empty (0 L Milk)' : isInsufficientMilk ? 'Insufficient Milk in Tank' : 'Complete Production & Add Stock'}
+              {submitting
+                ? 'Saving...'
+                : isTankEmpty
+                ? 'Tank Empty (0 L Milk)'
+                : isInsufficientMilk
+                ? 'Insufficient Milk in Tank'
+                : editingRow
+                ? 'Save Production Changes'
+                : 'Complete Production & Add Stock'}
             </button>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        loading={deleting}
+        danger
+        title="Delete Production Batch"
+        message={
+          deleteTarget
+            ? `Are you sure you want to delete batch ${deleteTarget.batchNumber} (${deleteTarget.productId?.name || 'Product'} • ${deleteTarget.outputQuantity} ${deleteTarget.productId?.unit || ''})? Finished stock will be reversed and ${deleteTarget.inputMilkLitres} L milk will be restored to the tank.`
+            : ''
+        }
+        confirmLabel="Delete & Reverse"
+      />
     </div>
   );
 }

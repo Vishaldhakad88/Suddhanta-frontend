@@ -71,9 +71,27 @@ api.interceptors.response.use((res) => res, async (error) => {
 });
 export function getApiErrorMessage(err) {
     if (axios.isAxiosError(err)) {
-        return err.response?.data?.message || err.message || 'Request failed';
+        const data = err.response?.data;
+        if (data && !(data instanceof Blob) && data.message) {
+            return data.message;
+        }
+        return err.message || 'Request failed';
     }
     if (err instanceof Error)
         return err.message;
     return 'Something went wrong';
+}
+export async function getBlobApiErrorMessage(err) {
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+        try {
+            const text = await err.response.data.text();
+            const parsed = JSON.parse(text);
+            if (parsed?.message)
+                return parsed.message;
+        }
+        catch {
+            // fall through to generic message
+        }
+    }
+    return getApiErrorMessage(err);
 }
