@@ -17,7 +17,8 @@ export const loginUser = createAsyncThunk('auth/login', async (creds, { rejectWi
         return { accessToken, user };
     }
     catch (err) {
-        return rejectWithValue(getApiErrorMessage(err));
+        const status = err?.response?.status;
+        return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: status === 401 || status === 403 });
     }
 });
 export const registerCustomer = createAsyncThunk('auth/register', async (payload, { rejectWithValue }) => {
@@ -30,7 +31,8 @@ export const registerCustomer = createAsyncThunk('auth/register', async (payload
         return { accessToken, user };
     }
     catch (err) {
-        return rejectWithValue(getApiErrorMessage(err));
+        const status = err?.response?.status;
+        return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: status === 401 || status === 403 });
     }
 });
 export const fetchCurrentUser = createAsyncThunk('auth/me', async (_, { rejectWithValue }) => {
@@ -42,7 +44,8 @@ export const fetchCurrentUser = createAsyncThunk('auth/me', async (_, { rejectWi
         return res.data.data;
     }
     catch (err) {
-        return rejectWithValue(getApiErrorMessage(err));
+        const status = err?.response?.status;
+        return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: status === 401 || status === 403 });
     }
 });
 export const logoutUser = createAsyncThunk('auth/logout', async () => {
@@ -68,7 +71,8 @@ export const switchToLocation = createAsyncThunk('auth/switchLocation', async ({
         return { accessToken, user, message: res.data.message };
     }
     catch (err) {
-        return rejectWithValue(getApiErrorMessage(err));
+        const status = err?.response?.status;
+        return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: status === 401 || status === 403 });
     }
 });
 export const exitLocationView = createAsyncThunk('auth/exitLocation', async (_, { rejectWithValue }) => {
@@ -81,7 +85,8 @@ export const exitLocationView = createAsyncThunk('auth/exitLocation', async (_, 
         return { accessToken, user, message: res.data.message };
     }
     catch (err) {
-        return rejectWithValue(getApiErrorMessage(err));
+        const status = err?.response?.status;
+        return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: status === 401 || status === 403 });
     }
 });
 const authSlice = createSlice({
@@ -136,9 +141,13 @@ const authSlice = createSlice({
             state.user = action.payload;
             state.initialized = true;
         })
-            .addCase(fetchCurrentUser.rejected, (state) => {
-            state.user = null;
-            state.accessToken = null;
+            .addCase(fetchCurrentUser.rejected, (state, action) => {
+            if (action.payload?.clearAuth !== false) {
+                state.user = null;
+                state.accessToken = null;
+                localStorage.removeItem('sd_access_token');
+                localStorage.removeItem('sd_refresh_token');
+            }
             state.initialized = true;
         })
             .addCase(logoutUser.fulfilled, (state) => {

@@ -1,8 +1,9 @@
-import { KeyRound, MapPin, Package, Plus, RefreshCw, Trash2, User as UserIcon } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, MapPin, Package, Plus, RefreshCw, Trash2, User as UserIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
+import { setAccessToken } from '../../store/authSlice';
 import { addToCart } from '../../store/cartSlice';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
@@ -29,7 +30,12 @@ export function CustomerAccountPage() {
     });
     const [trackOrderDetail, setTrackOrderDetail] = useState(null);
     const [utrInput, setUtrInput] = useState('');
-    const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+    const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    const [showCurrentPw, setShowCurrentPw] = useState(false);
+    const [showNewPw, setShowNewPw] = useState(false);
+    const [showConfirmPw, setShowConfirmPw] = useState(false);
+    const [pwSaving, setPwSaving] = useState(false);
+    const [submittingUtr, setSubmittingUtr] = useState(false);
     const [busy, setBusy] = useState(false);
     const loadAccount = useCallback(async () => {
         setLoading(true);
@@ -89,6 +95,8 @@ export function CustomerAccountPage() {
     const handleCancelOrder = async (orderId) => {
         if (busy)
             return;
+        if (!window.confirm('Are you sure you want to cancel this order?'))
+            return;
         setBusy(true);
         try {
             await api.post(`/orders/${orderId}/cancel`, { reason: 'Cancelled by customer' });
@@ -103,6 +111,16 @@ export function CustomerAccountPage() {
             setBusy(false);
         }
     };
+    const resetAddrForm = () => setAddrForm({
+        label: 'Home',
+        fullName: user?.name || '',
+        phone: user?.phone || '',
+        line1: '',
+        city: 'Pune',
+        state: 'Maharashtra',
+        pincode: '',
+        isDefault: true,
+    });
     const handleAddAddress = async (e) => {
         e.preventDefault();
         if (busy)
@@ -111,11 +129,16 @@ export function CustomerAccountPage() {
             dispatch(addToast({ type: 'error', message: 'Please enter a valid 10+ digit mobile number' }));
             return;
         }
+        if (!/^\d{6}$/.test(String(addrForm.pincode || '').trim())) {
+            dispatch(addToast({ type: 'error', message: 'Please enter a valid 6-digit pincode' }));
+            return;
+        }
         setBusy(true);
         try {
             await api.post('/customers/me/addresses', addrForm);
             dispatch(addToast({ type: 'success', message: 'Address saved' }));
             setAddrOpen(false);
+            resetAddrForm();
             loadAccount();
         }
         catch (err) {
@@ -127,13 +150,38 @@ export function CustomerAccountPage() {
     };
     const handleChangePassword = async (e) => {
         e.preventDefault();
+        if (pwSaving)
+            return;
+        if (pwForm.newPassword.length < 6) {
+            dispatch(addToast({ type: 'error', message: 'New password must be at least 6 characters' }));
+            return;
+        }
+        if (pwForm.newPassword !== pwForm.confirmPassword) {
+            dispatch(addToast({ type: 'error', message: 'New password and confirm password do not match' }));
+            return;
+        }
+        setPwSaving(true);
         try {
-            await api.post('/auth/change-password', pwForm);
-            dispatch(addToast({ type: 'success', message: 'Password updated' }));
-            setPwForm({ currentPassword: '', newPassword: '' });
+            const res = await api.post('/auth/change-password', {
+                currentPassword: pwForm.currentPassword,
+                newPassword: pwForm.newPassword,
+            });
+            const { accessToken, refreshToken } = res.data?.data || {};
+            if (accessToken) {
+                localStorage.setItem('sd_access_token', accessToken);
+                dispatch(setAccessToken(accessToken));
+            }
+            if (refreshToken) {
+                localStorage.setItem('sd_refresh_token', refreshToken);
+            }
+            dispatch(addToast({ type: 'success', message: 'Password updated successfully' }));
+            setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+        }
+        finally {
+            setPwSaving(false);
         }
     };
     return (<div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
@@ -153,7 +201,7 @@ export function CustomerAccountPage() {
             Payments ({payments.length})
           </button>
           <button onClick={() => setTab('profile')} className={tab === 'profile' ? 'btn-primary text-xs' : 'btn-secondary text-xs'}>
-            <UserIcon className="h-3.5 w-3.5"/> Security
+            <KeyRound className="h-3.5 w-3.5"/> Profile &amp; Change Password
           </button>
         </div>
       </div>
@@ -239,18 +287,56 @@ export function CustomerAccountPage() {
               </div>)))}
         </div>)}
 
-      {tab === 'profile' && (<form onSubmit={handleChangePassword} className="card max-w-md space-y-4 p-6">
-          <h3 className="font-bold">Change Password</h3>
-          <div>
-            <label className="label-text">Current Password</label>
-            <input type="password" required value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="input-field"/>
+      {tab === 'profile' && (<div className="grid gap-6 md:grid-cols-2">
+          <div className="card space-y-3 p-6">
+            <div className="flex items-center gap-2 text-[#14532D]">
+              <UserIcon className="h-5 w-5"/>
+              <h3 className="font-bold">Account Profile</h3>
+            </div>
+            <div className="space-y-2 rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-4 text-sm">
+              <p><span className="text-xs text-[#64748B]">Full Name:</span> <strong className="text-[#1F2937]">{user?.name}</strong></p>
+              <p><span className="text-xs text-[#64748B]">Email:</span> <strong className="text-[#1F2937]">{user?.email}</strong></p>
+              <p><span className="text-xs text-[#64748B]">Mobile:</span> <strong className="text-[#1F2937]">{user?.phone || '-'}</strong></p>
+            </div>
           </div>
-          <div>
-            <label className="label-text">New Password</label>
-            <input type="password" required minLength={6} value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} className="input-field"/>
-          </div>
-          <button type="submit" className="btn-primary">Update Password</button>
-        </form>)}
+
+          <form onSubmit={handleChangePassword} autoComplete="off" className="card space-y-4 p-6">
+            <div className="flex items-center gap-2 text-[#14532D]">
+              <KeyRound className="h-5 w-5"/>
+              <h3 className="font-bold">Change / Reset Password</h3>
+            </div>
+            <div>
+              <label className="label-text">Current Password</label>
+              <div className="relative">
+                <input type={showCurrentPw ? 'text' : 'password'} autoComplete="current-password" required value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="input-field pr-10" placeholder="Enter current password"/>
+                <button type="button" onClick={() => setShowCurrentPw((p) => !p)} className="absolute right-3 top-2.5 text-[#64748B] hover:text-[#1F2937]" aria-label={showCurrentPw ? 'Hide password' : 'Show password'}>
+                  {showCurrentPw ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="label-text">New Password (min 6 chars)</label>
+              <div className="relative">
+                <input type={showNewPw ? 'text' : 'password'} autoComplete="new-password" required minLength={6} value={pwForm.newPassword} onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })} className="input-field pr-10" placeholder="Enter new password"/>
+                <button type="button" onClick={() => setShowNewPw((p) => !p)} className="absolute right-3 top-2.5 text-[#64748B] hover:text-[#1F2937]" aria-label={showNewPw ? 'Hide password' : 'Show password'}>
+                  {showNewPw ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="label-text">Confirm New Password</label>
+              <div className="relative">
+                <input type={showConfirmPw ? 'text' : 'password'} autoComplete="new-password" required minLength={6} value={pwForm.confirmPassword} onChange={(e) => setPwForm({ ...pwForm, confirmPassword: e.target.value })} className="input-field pr-10" placeholder="Re-enter new password"/>
+                <button type="button" onClick={() => setShowConfirmPw((p) => !p)} className="absolute right-3 top-2.5 text-[#64748B] hover:text-[#1F2937]" aria-label={showConfirmPw ? 'Hide password' : 'Show password'}>
+                  {showConfirmPw ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
+                </button>
+              </div>
+            </div>
+            <button type="submit" disabled={pwSaving} className="btn-primary w-full disabled:opacity-50">
+              {pwSaving ? 'Updating...' : 'Update Password'}
+            </button>
+          </form>
+        </div>)}
 
       {/* Order Tracking Modal */}
       <Modal open={Boolean(trackOrderDetail)} onClose={() => setTrackOrderDetail(null)} title={`Order Tracking — ${trackOrderDetail?.order?.orderNumber || ''}`} maxWidth="max-w-xl">
@@ -282,6 +368,9 @@ export function CustomerAccountPage() {
                   <img src={trackOrderDetail.upiDetails.qrDataUrl} alt="UPI QR" className="mx-auto h-36 w-36"/>
                   <form onSubmit={async (e) => {
                     e.preventDefault();
+                    if (submittingUtr)
+                        return;
+                    setSubmittingUtr(true);
                     try {
                         await api.post(`/orders/${trackOrderDetail.order._id}/upi-proof`, { utrNumber: utrInput.trim() });
                         dispatch(addToast({ type: 'success', message: 'UTR submitted for verification' }));
@@ -292,10 +381,13 @@ export function CustomerAccountPage() {
                     catch (err) {
                         dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
                     }
+                    finally {
+                        setSubmittingUtr(false);
+                    }
                 }} className="flex gap-2">
                     <input required minLength={6} value={utrInput} onChange={(e) => setUtrInput(e.target.value)} placeholder="Enter UTR Number (min 6 chars)" className="input-field text-xs"/>
-                    <button type="submit" className="btn-primary text-xs">
-                      Submit
+                    <button type="submit" disabled={submittingUtr} className="btn-primary text-xs disabled:opacity-50">
+                      {submittingUtr ? 'Submitting...' : 'Submit'}
                     </button>
                   </form>
                 </div>)}
@@ -311,14 +403,14 @@ export function CustomerAccountPage() {
               </div>
             </div>
 
-            {!['OUT_FOR_DELIVERY', 'DELIVERED', 'COMPLETED', 'CANCELLED'].includes(trackOrderDetail.order.orderStatus) && (<button onClick={() => handleCancelOrder(trackOrderDetail.order._id)} className="btn-danger w-full text-xs">
-                Cancel Order
+            {!['OUT_FOR_DELIVERY', 'DELIVERED', 'COMPLETED', 'CANCELLED'].includes(trackOrderDetail.order.orderStatus) && (<button disabled={busy} onClick={() => handleCancelOrder(trackOrderDetail.order._id)} className="btn-danger w-full text-xs disabled:opacity-50">
+                {busy ? 'Cancelling...' : 'Cancel Order'}
               </button>)}
           </div>)}
       </Modal>
 
       {/* Add Address Modal */}
-      <Modal open={addrOpen} onClose={() => setAddrOpen(false)} title="Add Delivery Address">
+      <Modal open={addrOpen} onClose={() => { setAddrOpen(false); resetAddrForm(); }} title="Add Delivery Address">
         <form onSubmit={handleAddAddress} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <input required placeholder="Label (Home/Office)" value={addrForm.label} onChange={(e) => setAddrForm({ ...addrForm, label: e.target.value })} className="input-field"/>
@@ -329,9 +421,9 @@ export function CustomerAccountPage() {
           <div className="grid grid-cols-3 gap-2">
             <input required placeholder="City" value={addrForm.city} onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })} className="input-field"/>
             <input required placeholder="State" value={addrForm.state} onChange={(e) => setAddrForm({ ...addrForm, state: e.target.value })} className="input-field"/>
-            <input required placeholder="Pincode" value={addrForm.pincode} onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value })} className="input-field"/>
+            <input required placeholder="6-digit Pincode" minLength={6} maxLength={6} value={addrForm.pincode} onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value })} className="input-field"/>
           </div>
-          <button type="submit" className="btn-primary w-full">Save Address</button>
+          <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-50">{busy ? 'Saving...' : 'Save Address'}</button>
         </form>
       </Modal>
     </div>);

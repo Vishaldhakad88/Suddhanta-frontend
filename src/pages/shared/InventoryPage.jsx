@@ -10,6 +10,7 @@ import { formatDate, formatDateTime, formatINR } from '../../utils/format';
 export function InventoryPage() {
     const { user } = useAppSelector((s) => s.auth);
     const isShopUser = ['SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
+    const hideCost = ['SHOP_ADMIN', 'SHOP_STAFF', 'PLANT_STAFF'].includes(user?.role || '');
     const dispatch = useAppDispatch();
     const [tab, setTab] = useState('stock');
     const [inventory, setInventory] = useState([]);
@@ -161,7 +162,7 @@ export function InventoryPage() {
                   {Math.max(0, r.quantityOnHand - r.quantityReserved)} {r.productId?.unit || ''}
                 </span>),
                 },
-                ...(!isShopUser ? [{ key: 'cost', header: 'Unit Cost', render: (r) => formatINR(r.costPrice) }] : []),
+                ...(!hideCost ? [{ key: 'cost', header: 'Unit Cost', render: (r) => formatINR(r.costPrice) }] : []),
             ]}/>)}
 
       {tab === 'movements' && (<DataTable loading={loading} data={movements} page={movPage} totalPages={movTotalPages} onPageChange={setMovPage} columns={[

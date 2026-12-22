@@ -1,5 +1,5 @@
 import { AlertTriangle, Calculator, Droplets, Factory, IndianRupee, TrendingUp } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatCard } from '../../components/ui/StatCard';
@@ -16,6 +16,7 @@ export function ProductionPage() {
   const isShopUser = ['SHOP_ADMIN', 'SHOP_STAFF'].includes(user?.role || '');
   const isPlantUser = ['PLANT_ADMIN', 'PLANT_STAFF'].includes(user?.role || '');
   const isPlantStaff = user?.role === 'PLANT_STAFF';
+  const isStaff = ['PLANT_STAFF', 'SHOP_STAFF'].includes(user?.role || '');
 
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
@@ -48,6 +49,8 @@ export function ProductionPage() {
   });
 
   const [form, setForm] = useState(() => getInitialForm(0));
+  const formLocRef = useRef({ locationType: form.locationType, plantId: form.plantId, shopId: form.shopId });
+  formLocRef.current = { locationType: form.locationType, plantId: form.plantId, shopId: form.shopId };
 
   const loadMilkTank = useCallback(async (locType, pid, sid) => {
     try {
@@ -111,12 +114,13 @@ export function ProductionPage() {
       if (sList.length) setShops(sList);
 
       if (user?.role === 'SUPER_ADMIN') {
-        const nextPid = form.plantId || pList[0]?._id || '';
-        const nextSid = form.shopId || sList[0]?._id || '';
-        if (nextPid !== form.plantId || nextSid !== form.shopId) {
+        const cur = formLocRef.current;
+        const nextPid = cur.plantId || pList[0]?._id || '';
+        const nextSid = cur.shopId || sList[0]?._id || '';
+        if (nextPid !== cur.plantId || nextSid !== cur.shopId) {
           setForm((prev) => ({ ...prev, plantId: prev.plantId || nextPid, shopId: prev.shopId || nextSid }));
         }
-        loadMilkTank(form.locationType, nextPid, nextSid);
+        loadMilkTank(cur.locationType, nextPid, nextSid);
       } else {
         loadMilkTank(isShopUser ? 'SHOP' : 'PLANT', user?.plantId, user?.shopId);
       }
@@ -214,16 +218,18 @@ export function ProductionPage() {
         batchNumber: form.batchNumber || undefined,
         expiryDate: form.expiryDate || undefined,
         inputMilkLitres: Number(form.inputMilkLitres),
-        milkCostPerLitre: Number(form.milkCostPerLitre),
-        otherCost: Number(form.otherCost || 0),
+        ...(isStaff ? {} : {
+          milkCostPerLitre: Number(form.milkCostPerLitre),
+          otherCost: Number(form.otherCost || 0),
+          productionCost: liveCalc.totalCost,
+        }),
         outputQuantity: Number(form.outputQuantity),
         wastageQuantity: Number(form.wastageQuantity || 0),
-        productionCost: liveCalc.totalCost,
         notes: form.notes,
       });
       dispatch(addToast({
         type: 'success',
-        message: isPlantStaff
+        message: isStaff
           ? 'Production batch recorded: farmer milk deducted & stock added'
           : 'Production batch recorded: milk deducted & product making cost updated',
       }));
@@ -241,11 +247,11 @@ export function ProductionPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#1F2937]">
-            {isPlantStaff ? 'Dairy Production & Making Cost' : 'Dairy Production, Cost & Profit Analysis'}
+            {isStaff ? 'Dairy Production & Stock' : 'Dairy Production, Cost & Profit Analysis'}
           </h2>
           <p className="text-xs text-[#64748B]">
-            {isPlantStaff
-              ? 'Produce Paneer, Ghee, Dahi, Buttermilk & Sweets from farmer milk — track batch making cost per unit and remaining stock.'
+            {isStaff
+              ? 'Produce Paneer, Ghee, Dahi, Buttermilk & Sweets from farmer milk — track milk used, batch output, and remaining stock.'
               : 'Produce Paneer, Ghee, Dahi, Buttermilk & Sweets from farmer milk — track batch making cost per unit and expected profit.'}
           </p>
         </div>
@@ -255,26 +261,38 @@ export function ProductionPage() {
       </div>
 
       {/* Top KPI Cards */}
-      <div className={`grid gap-4 sm:grid-cols-2 ${isPlantStaff ? 'lg:grid-cols-2' : 'lg:grid-cols-4'}`}>
+      <div className={`grid gap-4 sm:grid-cols-2 ${isStaff ? 'lg:grid-cols-2' : 'lg:grid-cols-4'}`}>
         <StatCard
           title="Farmer Milk Tank"
           value={`${milkTankLitres ?? 0} L`}
           subtitle={
             avgMilkRate > 0 || avgMilkFat > 0
-              ? `Avg Fat: ${avgMilkFat}% • Rate: ${formatINR(avgMilkRate)}/L (${milkCostSource === 'TANK_AVG' ? 'Tank' : 'Fat Avg'})`
+              ? (isStaff
+                  ? `Avg Fat: ${avgMilkFat}% available in tank`
+                  : `Avg Fat: ${avgMilkFat}% • Rate: ${formatINR(avgMilkRate)}/L (${milkCostSource === 'TANK_AVG' ? 'Tank' : 'Fat Avg'})`)
               : 'Add farmer milk entry first'
           }
           icon={<Droplets className="h-5 w-5" />}
           accent={isTankEmpty ? 'red' : 'green'}
         />
-        <StatCard
-          title="Total Batch Cost (Lagat)"
-          value={formatINR(pageStats.totalCost)}
-          subtitle={`${rows.length} batches on this page`}
-          icon={<Calculator className="h-5 w-5" />}
-          accent="amber"
-        />
-        {!isPlantStaff && (
+        {!isStaff ? (
+          <StatCard
+            title="Total Batch Cost (Lagat)"
+            value={formatINR(pageStats.totalCost)}
+            subtitle={`${rows.length} batches on this page`}
+            icon={<Calculator className="h-5 w-5" />}
+            accent="amber"
+          />
+        ) : (
+          <StatCard
+            title="Production Batches"
+            value={rows.length}
+            subtitle="Batches on this page"
+            icon={<Factory className="h-5 w-5" />}
+            accent="amber"
+          />
+        )}
+        {!isStaff && (
           <>
             <StatCard
               title="Expected Profit (Full Batch)"
@@ -358,24 +376,28 @@ export function ProductionPage() {
               </div>
             ),
           },
-          {
-            key: 'cost',
-            header: 'Making Cost (Lagat)',
-            render: (r) => (
-              <div className="text-xs">
-                <p className="font-bold text-[#1F2937]">{formatINR(r.productionCost)} total</p>
-                <p className="text-[11px] font-semibold text-amber-700">
-                  Cost: {formatINR(r.costPerUnit)} / {r.productId?.unit}
-                </p>
-                {r.milkCostPerLitre > 0 && (
-                  <p className="text-[10px] text-[#64748B]">
-                    Milk @{formatINR(r.milkCostPerLitre)}/L{r.otherCost > 0 ? ` + ${formatINR(r.otherCost)} extra` : ''}
-                  </p>
-                )}
-              </div>
-            ),
-          },
-          ...(!isPlantStaff
+          ...(!isStaff
+            ? [
+                {
+                  key: 'cost',
+                  header: 'Making Cost (Lagat)',
+                  render: (r) => (
+                    <div className="text-xs">
+                      <p className="font-bold text-[#1F2937]">{formatINR(r.productionCost)} total</p>
+                      <p className="text-[11px] font-semibold text-amber-700">
+                        Cost: {formatINR(r.costPerUnit)} / {r.productId?.unit}
+                      </p>
+                      {r.milkCostPerLitre > 0 && (
+                        <p className="text-[10px] text-[#64748B]">
+                          Milk @{formatINR(r.milkCostPerLitre)}/L{r.otherCost > 0 ? ` + ${formatINR(r.otherCost)} extra` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ),
+                },
+              ]
+            : []),
+          ...(!isStaff
             ? [
                 {
                   key: 'expProfit',
@@ -522,10 +544,15 @@ export function ProductionPage() {
             {milkTankLitres !== null && (
               <>Available Tank: <strong>{milkTankLitres} L</strong> • </>
             )}
-            Tank Avg Fat: <strong>{avgMilkFat}%</strong> • Avg ₹/Fat: <strong>{formatINR(avgRatePerFat)}</strong> &rarr; Auto Milk Rate: <strong>{formatINR(form.milkCostPerLitre)} / L</strong>
+            Tank Avg Fat: <strong>{avgMilkFat}%</strong>
+            {!isStaff && (
+              <>
+                {' '}• Avg ₹/Fat: <strong>{formatINR(avgRatePerFat)}</strong> &rarr; Auto Milk Rate: <strong>{formatINR(form.milkCostPerLitre)} / L</strong>
+              </>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className={`grid gap-3 ${isStaff ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-4'}`}>
             <div>
               <label className="label-text">Milk Used (L)</label>
               <input
@@ -538,36 +565,40 @@ export function ProductionPage() {
                 className={`input-field ${isInsufficientMilk || isTankEmpty ? 'border-red-400 bg-red-50/40' : ''}`}
               />
             </div>
-            <div>
-              <label className="label-text">Auto Rate (₹ / L)</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={form.milkCostPerLitre}
-                onChange={(e) => setForm({ ...form, milkCostPerLitre: e.target.value })}
-                className="input-field"
-              />
-            </div>
-            <div>
-              <label className="label-text">Auto Milk Cost</label>
-              <div className="flex h-[38px] items-center rounded-lg border border-emerald-200 bg-[#F0FDF4] px-3 text-sm font-bold text-[#14532D]">
-                {formatINR(liveCalc.milkCost)}
-              </div>
-            </div>
-            <div>
-              <label className="label-text">Extra Expense (₹)</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={form.otherCost}
-                onChange={(e) => setForm({ ...form, otherCost: e.target.value })}
-                className="input-field"
-                placeholder="Gas, Lemon, Packing"
-              />
-            </div>
+            {!isStaff && (
+              <>
+                <div>
+                  <label className="label-text">Auto Rate (₹ / L)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={form.milkCostPerLitre}
+                    onChange={(e) => setForm({ ...form, milkCostPerLitre: e.target.value })}
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="label-text">Auto Milk Cost</label>
+                  <div className="flex h-[38px] items-center rounded-lg border border-emerald-200 bg-[#F0FDF4] px-3 text-sm font-bold text-[#14532D]">
+                    {formatINR(liveCalc.milkCost)}
+                  </div>
+                </div>
+                <div>
+                  <label className="label-text">Extra Expense (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={form.otherCost}
+                    onChange={(e) => setForm({ ...form, otherCost: e.target.value })}
+                    className="input-field"
+                    placeholder="Gas, Lemon, Packing"
+                  />
+                </div>
+              </>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

@@ -12,6 +12,8 @@ export function ForgotPasswordPage() {
     const [loading, setLoading] = useState(false);
     const handleRequest = async (e) => {
         e.preventDefault();
+        if (loading)
+            return;
         setLoading(true);
         try {
             const res = await api.post('/auth/forgot-password', { email });
@@ -30,6 +32,8 @@ export function ForgotPasswordPage() {
     };
     const handleReset = async (e) => {
         e.preventDefault();
+        if (loading)
+            return;
         setLoading(true);
         try {
             await api.post('/auth/reset-password', { token, newPassword });
@@ -64,7 +68,7 @@ export function ForgotPasswordPage() {
         {step === 'reset' && (<form onSubmit={handleReset} autoComplete="off" className="mt-4 space-y-4">
             <div>
               <label className="label-text">Reset Token</label>
-              <input required autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="input-field" placeholder="Paste reset token"/>
+              <input required minLength={10} autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="input-field" placeholder="Paste reset token"/>
             </div>
             <div>
               <label className="label-text">New Password</label>

@@ -73,8 +73,8 @@ export function StorefrontLayout({ children }) {
         {/* Main Header Row */}
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-3 py-2.5 sm:px-6 lg:h-16 lg:py-0">
           {/* Brand Logo (no extra text beside logo) */}
-          <Link to="/" className="flex shrink-0 items-center">
-            <img src="/logo.png" alt="Suddhanta" className="h-10 w-auto rounded-xl bg-white/95 px-2 py-1 object-contain shadow-sm sm:h-11"/>
+          <Link to="/" className="flex min-w-0 shrink items-center">
+            <img src="/logo.png" alt="Suddhanta" className="h-8 w-auto rounded-xl bg-white/95 px-2 py-1 object-contain shadow-sm sm:h-11"/>
           </Link>
 
           {/* Desktop Integrated Pill Search Bar */}
@@ -108,16 +108,16 @@ export function StorefrontLayout({ children }) {
           </nav>
 
           {/* Right Actions */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             {canInstall && (
               <button
                 type="button"
                 onClick={handleInstallApp}
                 title="Install Suddhanta App"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#F5B82E]/70 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#F5B82E] transition hover:bg-white/20"
+                className="hidden items-center gap-1.5 rounded-full border border-[#F5B82E]/70 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-[#F5B82E] transition hover:bg-white/20 sm:inline-flex"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Install App</span>
+                <span>Install App</span>
               </button>
             )}
 
@@ -160,8 +160,13 @@ export function StorefrontLayout({ children }) {
                 </span>) : (<span>Cart (0)</span>)}
             </Link>
 
-            {/* Mobile Quick Cart Icon + Menu */}
-            <Link to="/cart" aria-label="Cart" className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white lg:hidden">
+            {/* Mobile Quick Account, Cart Icon + Menu */}
+            {user?.role === 'CUSTOMER' && (
+              <Link to="/account" aria-label="My Account & Password" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white sm:hidden">
+                <UserIcon className="h-4 w-4 text-[#F5B82E]"/>
+              </Link>
+            )}
+            <Link to="/cart" aria-label="Cart" className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white sm:hidden">
               <ShoppingCart className="h-4 w-4"/>
               {totalCartQty > 0 && (<span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#F5B82E] px-1 text-[10px] font-extrabold text-[#0F3D21]">
                   {totalCartQty}
@@ -229,7 +234,7 @@ export function StorefrontLayout({ children }) {
               )}
               {user ? (<>
                   <Link to={accountTarget} onClick={() => setMenuOpen(false)} className="rounded-lg px-3 py-2 font-semibold text-[#134E2A] hover:bg-[#F0FDF4]">
-                    {user.role === 'CUSTOMER' ? 'My Account & Orders' : 'Open ERP Dashboard'}
+                    {user.role === 'CUSTOMER' ? 'My Account, Orders & Password' : 'Open ERP Dashboard'}
                   </Link>
                   <button onClick={handleLogout} className="rounded-lg px-3 py-2 text-left text-red-600 hover:bg-red-50">
                     Logout

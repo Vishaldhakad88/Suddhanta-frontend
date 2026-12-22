@@ -95,19 +95,30 @@ export function MilkProcurementPage() {
   const [editingMilkId, setEditingMilkId] = useState(null);
   const [deleteMilkTarget, setDeleteMilkTarget] = useState(null);
   const [deletingMilk, setDeletingMilk] = useState(false);
+  const [deleteFarmerTarget, setDeleteFarmerTarget] = useState(null);
+  const [deletingFarmer, setDeletingFarmer] = useState(false);
+  const [deletePaymentTarget, setDeletePaymentTarget] = useState(null);
+  const [deletingPayment, setDeletingPayment] = useState(false);
   const [supOpen, setSupOpen] = useState(false);
   const [editingFarmerId, setEditingFarmerId] = useState(null);
   const [modalFarmerQuery, setModalFarmerQuery] = useState('');
+  const [highlightedFarmerIdx, setHighlightedFarmerIdx] = useState(0);
   const [tableSearch, setTableSearch] = useState('');
+  const [debouncedTableSearch, setDebouncedTableSearch] = useState('');
   const [ledgerData, setLedgerData] = useState(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
   const [payNote, setPayNote] = useState('');
   const [paying, setPaying] = useState(false);
   const [submittingMilk, setSubmittingMilk] = useState(false);
+  const [savingFarmer, setSavingFarmer] = useState(false);
+  const [savingRates, setSavingRates] = useState(false);
   const [shiftManuallyChanged, setShiftManuallyChanged] = useState(false);
   const farmerSearchInputRef = useRef(null);
+  const quantityInputRef = useRef(null);
+  const fatInputRef = useRef(null);
   const submittingMilkRef = useRef(false);
+  const savingFarmerRef = useRef(false);
   const milkIdempotencyKeyRef = useRef('');
   const generateMilkIdempotencyKey = () => `milk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -217,8 +228,8 @@ export function MilkProcurementPage() {
       const colQs = new URLSearchParams(scopeQs);
       colQs.set('page', String(page));
       colQs.set('limit', '20');
-      if (tableSearch.trim()) {
-        colQs.set('search', tableSearch.trim());
+      if (debouncedTableSearch.trim()) {
+        colQs.set('search', debouncedTableSearch.trim());
       }
 
       const supQs = new URLSearchParams(scopeQs);
@@ -256,7 +267,14 @@ export function MilkProcurementPage() {
     } finally {
       setLoading(false);
     }
-  }, [dispatch, isSuperAdmin, plants.length, shops.length, loadLocationsOnce, buildScopeQuery, adminLocType, adminPlantId, adminShopId, page, tableSearch]);
+  }, [dispatch, isSuperAdmin, plants.length, shops.length, loadLocationsOnce, buildScopeQuery, adminLocType, adminPlantId, adminShopId, page, debouncedTableSearch]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedTableSearch(tab === 'collections' ? tableSearch : '');
+    }, 250);
+    return () => clearTimeout(t);
+  }, [tableSearch, tab]);
 
   useEffect(() => {
     loadData();
@@ -264,16 +282,55 @@ export function MilkProcurementPage() {
 
   const activeSuppliers = useMemo(() => suppliers.filter((s) => s.isActive !== false), [suppliers]);
 
+  const selectMilkFarmer = (farmer) => {
+    if (!farmer) return;
+    setMilkForm((prev) => ({ ...prev, supplierId: farmer._id }));
+    setModalFarmerQuery('');
+    setTimeout(() => {
+      quantityInputRef.current?.focus();
+      quantityInputRef.current?.select?.();
+    }, 30);
+  };
+
+  const getNumericIdMatch = (farmerCode, query) => {
+    const codeDigits = String(farmerCode || '').replace(/\D/g, '');
+    if (!codeDigits) return { matched: false, exact: false };
+    const qDigits = String(query || '').replace(/\D/g, '');
+    if (!qDigits) return { matched: false, exact: false };
+    const exact = Number(codeDigits) === Number(qDigits);
+    const matched = exact || codeDigits.includes(qDigits);
+    return { matched, exact };
+  };
+
   const modalFilteredFarmers = useMemo(() => {
     const q = modalFarmerQuery.trim().toLowerCase();
     if (!q) return [];
-    return activeSuppliers.filter(
-      (s) =>
-        (s.farmerCode || '').toLowerCase().includes(q) ||
-        (s.name || '').toLowerCase().includes(q) ||
-        (s.phone || '').toLowerCase().includes(q) ||
-        (s.address || '').toLowerCase().includes(q)
-    );
+    const isNumericQuery = /^\d+$/.test(q);
+    if (isNumericQuery) {
+      const idMatches = activeSuppliers
+        .map((s) => ({ s, ...getNumericIdMatch(s.farmerCode, q) }))
+        .filter((x) => x.matched)
+        .sort((a, b) => Number(b.exact) - Number(a.exact) || (a.s.farmerCode || '').localeCompare(b.s.farmerCode || ''))
+        .map((x) => x.s);
+      const idSet = new Set(idMatches.map((x) => x._id));
+      const phoneMatches = q.length >= 4
+        ? activeSuppliers.filter((s) => !idSet.has(s._id) && (s.phone || '').toLowerCase().includes(q))
+        : [];
+      return [...idMatches, ...phoneMatches];
+    }
+    const qDigits = q.replace(/\D/g, '');
+    return activeSuppliers
+      .filter((s) => {
+        const code = (s.farmerCode || '').toLowerCase();
+        const name = (s.name || '').toLowerCase();
+        const idNumMatch = qDigits ? getNumericIdMatch(s.farmerCode, qDigits).exact : false;
+        return code.includes(q) || name.includes(q) || idNumMatch;
+      })
+      .sort((a, b) => {
+        const aExact = (a.farmerCode || '').toLowerCase() === q || (a.name || '').toLowerCase().startsWith(q);
+        const bExact = (b.farmerCode || '').toLowerCase() === q || (b.name || '').toLowerCase().startsWith(q);
+        return Number(bExact) - Number(aExact);
+      });
   }, [activeSuppliers, modalFarmerQuery]);
 
   const tableFilteredSuppliers = useMemo(() => {
@@ -355,12 +412,49 @@ export function MilkProcurementPage() {
     try {
       await api.delete(`/plant/milk-collections/${deleteMilkTarget._id}`);
       dispatch(addToast({ type: 'success', message: 'Milk entry deleted and tank/ledger reversed' }));
+      if (ledgerData?.supplier?._id) {
+        await openFarmerLedger(ledgerData.supplier._id);
+      }
       setDeleteMilkTarget(null);
       loadData();
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
       setDeletingMilk(false);
+    }
+  };
+
+  const handleDeleteFarmer = async () => {
+    if (!deleteFarmerTarget || deletingFarmer) return;
+    setDeletingFarmer(true);
+    try {
+      await api.delete(`/plant/suppliers/${deleteFarmerTarget._id}`);
+      dispatch(addToast({ type: 'success', message: 'Farmer deleted from ledger' }));
+      if (ledgerData?.supplier?._id === deleteFarmerTarget._id) {
+        setLedgerData(null);
+      }
+      setDeleteFarmerTarget(null);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setDeletingFarmer(false);
+    }
+  };
+
+  const handleDeleteFarmerPayment = async () => {
+    if (!ledgerData?.supplier?._id || !deletePaymentTarget || deletingPayment) return;
+    setDeletingPayment(true);
+    try {
+      await api.delete(`/plant/farmers/${ledgerData.supplier._id}/payments/${deletePaymentTarget._id}`);
+      dispatch(addToast({ type: 'success', message: 'Farmer payment deleted & Gala/balance updated' }));
+      await openFarmerLedger(ledgerData.supplier._id);
+      setDeletePaymentTarget(null);
+      loadData();
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setDeletingPayment(false);
     }
   };
 
@@ -386,6 +480,10 @@ export function MilkProcurementPage() {
     if (submittingMilkRef.current || submittingMilk) return;
     if (!milkForm.supplierId) {
       dispatch(addToast({ type: 'error', message: 'Please search and select a Farmer first' }));
+      return;
+    }
+    if (milkForm.qualityStatus === 'ACCEPTED' && Number(milkForm.fatPercent) <= 0) {
+      dispatch(addToast({ type: 'error', message: 'Fat % must be greater than 0 for accepted milk' }));
       return;
     }
     submittingMilkRef.current = true;
@@ -431,7 +529,7 @@ export function MilkProcurementPage() {
         setModalFarmerQuery('');
         const nextShift = shiftManuallyChanged ? milkForm.shift : getDefaultShiftByTime();
         setMilkForm(buildFreshMilkForm(nextShift, milkForm.milkProductId, milkForm.collectionDate || toLocalDateInputValue()));
-        setTimeout(() => farmerSearchInputRef.current?.focus(), 0);
+        setTimeout(() => farmerSearchInputRef.current?.focus(), 50);
       }
       loadData();
     } catch (err) {
@@ -444,6 +542,8 @@ export function MilkProcurementPage() {
 
   const handleSaveFatRates = async (e) => {
     e.preventDefault();
+    if (savingRates) return;
+    setSavingRates(true);
     try {
       const locPayload = isShopUser
         ? { locationType: 'SHOP', shopId: user?.shopId }
@@ -468,14 +568,19 @@ export function MilkProcurementPage() {
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
-      setSubmittingMilk(false);
+      setSavingRates(false);
     }
   };
 
   const handleSaveSupplier = async (e) => {
     e.preventDefault();
-    if (submittingMilk) return;
-    setSubmittingMilk(true);
+    if (savingFarmerRef.current || savingFarmer) return;
+    if (supForm.phone.replace(/\D/g, '').length < 10) {
+      dispatch(addToast({ type: 'error', message: 'Please enter a valid 10+ digit mobile number' }));
+      return;
+    }
+    savingFarmerRef.current = true;
+    setSavingFarmer(true);
     try {
       const locPayload = isShopUser
         ? { locationType: 'SHOP', shopId: user?.shopId }
@@ -518,7 +623,8 @@ export function MilkProcurementPage() {
     } catch (err) {
       dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
     } finally {
-      setSubmittingMilk(false);
+      savingFarmerRef.current = false;
+      setSavingFarmer(false);
     }
   };
 
@@ -853,6 +959,14 @@ export function MilkProcurementPage() {
                   <button type="button" onClick={() => openFarmerLedger(s._id)} className="btn-primary px-3 py-1.5 text-xs">
                     <IndianRupee className="h-3.5 w-3.5" /> Hisaab / Pay
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteFarmerTarget(s)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50/70 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-100"
+                    title="Delete Farmer from Ledger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
                 </div>
               ),
             },
@@ -920,14 +1034,38 @@ export function MilkProcurementPage() {
                     type="text"
                     autoFocus
                     value={modalFarmerQuery}
-                    onChange={(e) => setModalFarmerQuery(e.target.value)}
+                    onChange={(e) => {
+                      setModalFarmerQuery(e.target.value);
+                      setHighlightedFarmerIdx(0);
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && modalFilteredFarmers.length === 1) {
+                      if (e.key === 'ArrowDown') {
                         e.preventDefault();
-                        setMilkForm({ ...milkForm, supplierId: modalFilteredFarmers[0]._id });
+                        if (!modalFilteredFarmers.length) return;
+                        setHighlightedFarmerIdx((prev) => Math.min(modalFilteredFarmers.slice(0, 30).length - 1, prev + 1));
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setHighlightedFarmerIdx((prev) => Math.max(0, prev - 1));
+                        return;
+                      }
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const q = modalFarmerQuery.trim();
+                        if (!modalFilteredFarmers.length) return;
+                        const exactById = /^\d+$/.test(q)
+                          ? modalFilteredFarmers.find((s) => getNumericIdMatch(s.farmerCode, q).exact)
+                          : modalFilteredFarmers.find((s) => (s.farmerCode || '').toLowerCase() === q.toLowerCase());
+                        if (exactById && highlightedFarmerIdx === 0) {
+                          selectMilkFarmer(exactById);
+                        } else {
+                          const target = modalFilteredFarmers[highlightedFarmerIdx] || modalFilteredFarmers[0];
+                          selectMilkFarmer(target);
+                        }
                       }
                     }}
-                    placeholder="Type ID (e.g. KIS-001 ya 001), Naam, Mobile ya Gaon..."
+                    placeholder="Search by Farmer ID (e.g. 1, 001, KIS-001) or Name..."
                     className="input-field bg-white pl-9"
                   />
                 </div>
@@ -935,15 +1073,17 @@ export function MilkProcurementPage() {
                   <div className="max-h-44 divide-y divide-[#E5E7EB] overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white">
                     {modalFilteredFarmers.length === 0 ? (
                       <p className="p-3 text-center text-xs text-[#64748B]">
-                        No matching farmer found. Check name, phone, or ID.
+                        No matching farmer found. Check Farmer ID or Name.
                       </p>
                     ) : (
-                      modalFilteredFarmers.slice(0, 30).map((s) => (
+                      modalFilteredFarmers.slice(0, 30).map((s, idx) => (
                         <button
                           key={s._id}
                           type="button"
-                          onClick={() => setMilkForm({ ...milkForm, supplierId: s._id })}
-                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition hover:bg-[#F0FDF4]"
+                          onClick={() => selectMilkFarmer(s)}
+                          className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                            idx === highlightedFarmerIdx ? 'bg-[#DCFCE7]' : 'hover:bg-[#F0FDF4]'
+                          }`}
                         >
                           <div className="flex items-center gap-2">
                             <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#14532D]">
@@ -951,9 +1091,9 @@ export function MilkProcurementPage() {
                             </span>
                             <div>
                               <p className="font-semibold text-[#1F2937]">{s.name}</p>
-                              <p className="text-[11px] text-[#64748B]">
-                                {s.phone} {s.address ? `• ${s.address}` : ''}
-                              </p>
+                              {s.address && (
+                                <p className="text-[11px] text-[#64748B]">{s.address}</p>
+                              )}
                             </div>
                           </div>
                           <span className="font-semibold text-[#166534]">Select &rarr;</span>
@@ -1003,6 +1143,7 @@ export function MilkProcurementPage() {
             <div>
               <label className="label-text">Quantity (Litres)</label>
               <input
+                ref={quantityInputRef}
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -1010,12 +1151,24 @@ export function MilkProcurementPage() {
                 placeholder="e.g. 2 or 4.4"
                 value={milkForm.quantityLitres}
                 onChange={(e) => handleMilkFieldChange('quantityLitres', e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (Number(milkForm.quantityLitres) > 0) {
+                      fatInputRef.current?.focus();
+                      fatInputRef.current?.select?.();
+                    } else {
+                      dispatch(addToast({ type: 'error', message: 'Please enter milk quantity first' }));
+                    }
+                  }
+                }}
                 className="input-field"
               />
             </div>
             <div>
               <label className="label-text">Fat %</label>
               <input
+                ref={fatInputRef}
                 type="number"
                 step="0.01"
                 min="0"
@@ -1023,6 +1176,16 @@ export function MilkProcurementPage() {
                 required
                 value={milkForm.fatPercent}
                 onChange={(e) => handleMilkFieldChange('fatPercent', e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (milkForm.qualityStatus === 'ACCEPTED' && Number(milkForm.fatPercent) <= 0) {
+                      dispatch(addToast({ type: 'error', message: 'Fat % must be greater than 0' }));
+                      return;
+                    }
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 className="input-field"
               />
             </div>
@@ -1127,7 +1290,7 @@ export function MilkProcurementPage() {
       <Modal open={rateModalOpen} onClose={() => setRateModalOpen(false)} title={`Milk Fat Rates — ${rateInfo.locationName || ''}`}>
         <form onSubmit={handleSaveFatRates} className="space-y-4">
           <p className="text-xs text-[#64748B]">
-            Rate/Litre = <strong>Fat % × ₹ per Fat</strong> formula se calculate hoga.
+            Rate/Litre is calculated using <strong>Fat % × ₹ per Fat</strong>.
           </p>
           <div className="grid grid-cols-3 gap-3">
             <div>
@@ -1257,8 +1420,8 @@ export function MilkProcurementPage() {
             >
               Cancel
             </button>
-            <button type="submit" className="btn-primary">
-              <Plus className="h-4 w-4" /> {editingFarmerId ? 'Update Farmer' : 'Save Farmer'}
+            <button type="submit" disabled={savingFarmer} className="btn-primary disabled:opacity-50">
+              <Plus className="h-4 w-4" /> {savingFarmer ? 'Saving...' : editingFarmerId ? 'Update Farmer' : 'Save Farmer'}
             </button>
           </div>
         </form>
@@ -1266,7 +1429,7 @@ export function MilkProcurementPage() {
 
       {/* Farmer Ledger & Payment Settlement Modal */}
       <Modal
-        open={Boolean(ledgerData)}
+        open={Boolean(ledgerData) && !deleteMilkTarget && !deletePaymentTarget}
         onClose={() => setLedgerData(null)}
         title={`Farmer Ledger — ${ledgerData?.supplier?.farmerCode ? `[${ledgerData.supplier.farmerCode}] ` : ''}${ledgerData?.supplier?.name || ''}`}
         maxWidth="max-w-3xl"
@@ -1364,6 +1527,7 @@ export function MilkProcurementPage() {
                     <th className="p-2">Rate</th>
                     <th className="p-2">Amount</th>
                     <th className="p-2">Status</th>
+                    <th className="p-2"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -1376,6 +1540,16 @@ export function MilkProcurementPage() {
                       <td className="p-2">{formatINR(c.ratePerLitre)}/L {c.ratePerFat ? `(@${c.ratePerFat}/F)` : ''}</td>
                       <td className="p-2 font-bold text-[#166534]">{formatINR(c.totalAmount)}</td>
                       <td className="p-2"><StatusBadge status={c.paymentStatus} /></td>
+                      <td className="p-2">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteMilkTarget({ ...c, supplierId: ledgerData.supplier })}
+                          className="rounded p-1 text-red-600 hover:bg-red-50"
+                          title="Delete Milk Entry"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   ))}
                   {ledgerData.payments
@@ -1388,6 +1562,16 @@ export function MilkProcurementPage() {
                         </td>
                         <td className="p-2 font-bold text-emerald-700">-{formatINR(p.amount)}</td>
                         <td className="p-2"><StatusBadge status="PAID" /></td>
+                        <td className="p-2">
+                          <button
+                            type="button"
+                            onClick={() => setDeletePaymentTarget(p)}
+                            className="rounded p-1 text-red-600 hover:bg-red-50"
+                            title="Delete Payment Entry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
                       </tr>
                     ))}
                 </tbody>
@@ -1410,6 +1594,36 @@ export function MilkProcurementPage() {
             : ''
         }
         confirmLabel="Delete & Reverse"
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteFarmerTarget)}
+        onClose={() => setDeleteFarmerTarget(null)}
+        onConfirm={handleDeleteFarmer}
+        loading={deletingFarmer}
+        danger
+        title="Delete Farmer from Ledger"
+        message={
+          deleteFarmerTarget
+            ? `Are you sure you want to delete "${deleteFarmerTarget.name}" (${deleteFarmerTarget.farmerCode || deleteFarmerTarget.phone}) from the Farmer Ledger? (Pending balance must be ₹0.)`
+            : ''
+        }
+        confirmLabel="Yes, Delete Farmer"
+      />
+
+      <ConfirmDialog
+        open={Boolean(deletePaymentTarget)}
+        onClose={() => setDeletePaymentTarget(null)}
+        onConfirm={handleDeleteFarmerPayment}
+        loading={deletingPayment}
+        danger
+        title="Delete Farmer Payment Entry"
+        message={
+          deletePaymentTarget
+            ? `Are you sure you want to delete this ${formatINR(deletePaymentTarget.amount)} payment entry? Cash/Online Gala will be reversed back and the farmer's pending due will be recalculated.`
+            : ''
+        }
+        confirmLabel="Yes, Delete Payment"
       />
     </div>
   );
