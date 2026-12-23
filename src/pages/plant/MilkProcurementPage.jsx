@@ -1842,7 +1842,8 @@ export function MilkProcurementPage() {
             </form>
 
             <div className="max-h-60 overflow-y-auto rounded-lg border border-[#E5E7EB]">
-              <table className="w-full text-left text-xs">
+              {/* Desktop Table */}
+              <table className="hidden w-full text-left text-xs md:table">
                 <thead className="sticky top-0 bg-slate-50">
                   <tr>
                     <th className="p-2">Date</th>
@@ -1901,6 +1902,57 @@ export function MilkProcurementPage() {
                     ))}
                 </tbody>
               </table>
+              {/* Mobile Cards */}
+              <div className="divide-y divide-[#E5E7EB] md:hidden">
+                {ledgerData.collections.map((c) => (
+                  <div key={c._id} className="space-y-1 p-2.5 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-bold text-[#1F2937]">{c.quantityLitres} L • {c.fatPercent}% Fat</p>
+                        <p className="text-[11px] text-[#64748B]">{formatDateTime(c.collectionDate)} ({c.shift})</p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-[#166534]">{formatINR(c.totalAmount)}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteMilkTarget({ ...c, supplierId: ledgerData.supplier })}
+                          className="rounded p-1 text-red-600 hover:bg-red-50"
+                          title="Delete Milk Entry"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
+                      <span>{c.milkType} • {formatINR(c.ratePerLitre)}/L</span>
+                      <StatusBadge status={c.paymentStatus} />
+                    </div>
+                  </div>
+                ))}
+                {ledgerData.payments
+                  .filter((p) => p.referenceType === 'FARMER_SETTLEMENT')
+                  .map((p) => (
+                    <div key={p._id} className="space-y-1 bg-emerald-50/50 p-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[#14532D]">Payment ({p.paymentMethod})</p>
+                          <p className="text-[11px] text-[#64748B]">{formatDateTime(p.createdAt)}{p.notes ? ` • ${p.notes}` : ''}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-emerald-700">-{formatINR(p.amount)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setDeletePaymentTarget(p)}
+                            className="rounded p-1 text-red-600 hover:bg-red-50"
+                            title="Delete Payment Entry"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
             </div>
           </div>
         )}

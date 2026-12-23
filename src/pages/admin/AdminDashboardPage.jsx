@@ -170,7 +170,9 @@ export function AdminDashboardPage() {
               Open Full Margin Report &rarr;
             </Link>
           </div>
-          {marginData.products.length === 0 ? (<p className="text-sm text-[#64748B]">No production or sales recorded in the last 30 days.</p>) : (<div className="overflow-x-auto">
+          {marginData.products.length === 0 ? (<p className="text-sm text-[#64748B]">No production or sales recorded in the last 30 days.</p>) : (<>
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[540px] text-left text-xs">
                 <thead className="border-b border-[#E5E7EB] bg-[#F0FDF4] text-[#14532D]">
                   <tr>
@@ -199,7 +201,26 @@ export function AdminDashboardPage() {
                     </tr>))}
                 </tbody>
               </table>
-            </div>)}
+            </div>
+            {/* Mobile Cards */}
+            <div className="divide-y divide-[#E5E7EB] rounded-lg border border-[#E5E7EB] md:hidden">
+              {marginData.products.slice(0, 6).map((p) => (<div key={p.productId} className="space-y-1.5 px-3 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#1F2937]">{p.name}</span>
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      {p.marginPercent}%
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[#64748B]">
+                    <span>Milk: {p.milkUsedLitres} L • Sold: {p.totalSoldQty}</span>
+                    <span>Rev: {formatINR(p.totalRevenue)}</span>
+                  </div>
+                  <p className={`font-bold ${p.grossProfit >= 0 ? 'text-[#166534]' : 'text-red-600'}`}>
+                    Gross Profit: {formatINR(p.grossProfit)}
+                  </p>
+                </div>))}
+            </div>
+          </>)}
         </div>)}
     </div>);
 }
