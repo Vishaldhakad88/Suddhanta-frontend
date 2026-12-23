@@ -336,8 +336,9 @@ export function PosBillingPage() {
                 return;
             }
         }
-        if ((paymentMethod === 'CREDIT' || (paymentMethod === 'SPLIT' && cashAmt + onlineAmt < totals.grandTotal - 0.01)) && !selectedCustomerId) {
-            dispatch(addToast({ type: 'error', message: 'Select a registered customer for Credit billing' }));
+        const walkInDigits = (walkInPhone || '').replace(/\D/g, '');
+        if ((paymentMethod === 'CREDIT' || (paymentMethod === 'SPLIT' && cashAmt + onlineAmt < totals.grandTotal - 0.01)) && !selectedCustomerId && walkInDigits.length < 10) {
+            dispatch(addToast({ type: 'error', message: 'Select a customer or enter a 10-digit mobile number for Credit billing' }));
             return;
         }
         submittingRef.current = true;
@@ -714,8 +715,8 @@ export function PosBillingPage() {
                   Pre-Paid Advance Balance: {formatINR(Math.abs(selectedCustomer.outstandingBalance))} — Select &quot;ADVANCE&quot; to deduct this bill automatically!
                 </p>)}
               {!selectedCustomerId && (<div className="mt-2 grid grid-cols-2 gap-2">
-                  <input value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Walk-in Name (opt)" className="input-field text-xs"/>
-                  <input value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} placeholder="Mobile (for WhatsApp)" className="input-field text-xs"/>
+                  <input value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Customer Name (auto-saves)" className="input-field text-xs"/>
+                  <input value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} placeholder="Mobile (saves to Ledger)" className="input-field text-xs"/>
                 </div>)}
             </div>
 
