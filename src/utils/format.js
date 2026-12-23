@@ -46,38 +46,44 @@ export function buildWhatsAppInvoiceUrl(params) {
 }
 export function buildWhatsAppLedgerUrl(params) {
     const entries = Array.isArray(params.entries) ? params.entries : [];
+    const productSummary = Array.isArray(params.productSummary) ? params.productSummary : [];
     const recentEntries = entries.slice(0, 12).reverse();
+    const productLines = productSummary.length
+        ? productSummary.slice(0, 8).map((p) => `• ${p.productName}: ${p.totalQuantity} ${p.unit} (₹${Number(p.totalAmount || 0).toFixed(2)})`)
+        : [];
     const historyLines = recentEntries.length
         ? recentEntries.map((e) => {
             const dt = formatDate(e.createdAt);
             const amtLabel = e.debitAmount > 0
                 ? `+Credit ₹${Number(e.debitAmount).toFixed(2)}`
-                : `-Jama ₹${Number(e.creditAmount || 0).toFixed(2)}`;
+                : `-Paid ₹${Number(e.creditAmount || 0).toFixed(2)}`;
+            const itemDetail = e.itemsSummaryText ? ` [${e.itemsSummaryText}]` : '';
             const notePart = e.note ? ` (${e.note})` : '';
             const bal = Number(e.balanceAfter || 0);
             const balLabel = bal < 0 ? `₹${Math.abs(bal).toFixed(2)} Adv` : bal > 0 ? `₹${bal.toFixed(2)} Due` : '₹0';
-            return `• ${dt}: ${amtLabel}${notePart} | Bal: ${balLabel}`;
+            return `• ${dt}: ${amtLabel}${itemDetail || notePart} | Bal: ${balLabel}`;
         })
         : ['• No previous ledger entries found.'];
     const netBal = Number(params.outstanding || 0);
     const balanceHeaderLine = netBal < 0
-        ? `*Baaki Advance (Pre-Paid): ₹${Math.abs(netBal).toFixed(2)}*`
+        ? `*Remaining Advance (Pre-Paid): ₹${Math.abs(netBal).toFixed(2)}*`
         : `*Net Payable (Due): ₹${netBal.toFixed(2)}*`;
     const closingLine = netBal < 0
-        ? `Aapka ₹${Math.abs(netBal).toFixed(2)} advance jama hai. Dhanyawad!`
+        ? `You have ₹${Math.abs(netBal).toFixed(2)} advance balance. Thank you!`
         : netBal > 0
-            ? `Kripya baaki rashi ₹${netBal.toFixed(2)} jama karwane ki kripa karein. Dhanyawad!`
-            : `Aapka poora hisaab clear hai. Dhanyawad!`;
+            ? `Please settle your pending due of ₹${netBal.toFixed(2)}. Thank you!`
+            : `Your account balance is clear. Thank you!`;
     const lines = [
-        `*SUDDHANTA DAIRY - MONTHLY STATEMENT*`,
-        ...(params.shopName ? [`Shop: ${params.shopName}`] : []),
+        `*SUDDHANTA DAIRY - CUSTOMER STATEMENT*`,
+        ...(params.shopName ? [`Center: ${params.shopName}`] : []),
         `Customer: ${params.customerName}`,
         `--------------------------`,
-        `Total Kharidari: ₹${Number(params.totalPurchase || 0).toFixed(2)}`,
-        `Total Jama (Paid/Adv): ₹${Number(params.totalPaid || 0).toFixed(2)}`,
+        `Total Ledger Purchases: ₹${Number(params.totalPurchase || 0).toFixed(2)}`,
+        `Total Paid / Advance: ₹${Number(params.totalPaid || 0).toFixed(2)}`,
         balanceHeaderLine,
+        ...(productLines.length ? [`--------------------------`, `*Products Purchased:*`, ...productLines] : []),
         `--------------------------`,
-        `*Purani History${entries.length > 12 ? ` (Last 12 of ${entries.length})` : ''}:*`,
+        `*Recent Ledger History${entries.length > 12 ? ` (Last 12 of ${entries.length})` : ''}:*`,
         ...historyLines,
         `--------------------------`,
         closingLine,

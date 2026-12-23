@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, Download, Droplets, Minus, Plus, Printer, Scale, Search, Share2, ShoppingBag, Trash2, } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, Droplets, Minus, Plus, Printer, Scale, Search, Share2, ShoppingBag, Trash2, UserCheck, X, } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveProductImage } from '../../components/customer/StoreProductCard';
 import { Modal } from '../../components/ui/Modal';
@@ -18,6 +18,12 @@ export function PosBillingPage() {
     const [loading, setLoading] = useState(true);
     const [cart, setCart] = useState([]);
     const [selectedCustomerId, setSelectedCustomerId] = useState('');
+    const [selectedCustomerObj, setSelectedCustomerObj] = useState(null);
+    const [customerSearch, setCustomerSearch] = useState('');
+    const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+    const [remoteCustomers, setRemoteCustomers] = useState([]);
+    const [searchingCustomers, setSearchingCustomers] = useState(false);
+    const customerPickerRef = useRef(null);
     const [walkInName, setWalkInName] = useState('');
     const [walkInPhone, setWalkInPhone] = useState('');
     const [discountAmount, setDiscountAmount] = useState('0');
@@ -210,7 +216,89 @@ export function PosBillingPage() {
             return;
         updateQty(productId, qty);
     };
-    const selectedCustomer = useMemo(() => customers.find((c) => c._id === selectedCustomerId) || null, [customers, selectedCustomerId]);
+    const selectedCustomer = useMemo(() => {
+        if (!selectedCustomerId)
+            return null;
+        return customers.find((c) => c._id === selectedCustomerId) || (selectedCustomerObj?._id === selectedCustomerId ? selectedCustomerObj : null);
+    }, [customers, selectedCustomerId, selectedCustomerObj]);
+    useEffect(() => {
+        const handleClickOutside = (event) => {
+            if (customerPickerRef.current && !customerPickerRef.current.contains(event.target)) {
+                setCustomerDropdownOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
+    useEffect(() => {
+        const q = customerSearch.trim();
+        if (!customerDropdownOpen || q.length < 2) {
+            setRemoteCustomers([]);
+            setSearchingCustomers(false);
+            return;
+        }
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+            setSearchingCustomers(true);
+            try {
+                const res = await api.get(`/customers?search=${encodeURIComponent(q)}&limit=25`);
+                if (!cancelled) {
+                    setRemoteCustomers(res.data.data || []);
+                }
+            }
+            catch {
+                if (!cancelled) {
+                    setRemoteCustomers([]);
+                }
+            }
+            finally {
+                if (!cancelled) {
+                    setSearchingCustomers(false);
+                }
+            }
+        }, 250);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [customerSearch, customerDropdownOpen]);
+    const filteredCustomers = useMemo(() => {
+        const q = customerSearch.trim().toLowerCase();
+        const merged = new Map();
+        for (const c of customers) {
+            merged.set(c._id, c);
+        }
+        for (const c of remoteCustomers) {
+            merged.set(c._id, c);
+        }
+        const list = Array.from(merged.values());
+        if (!q)
+            return list.slice(0, 50);
+        return list.filter((c) => (c.name || '').toLowerCase().includes(q) ||
+            (c.phone || '').toLowerCase().includes(q) ||
+            (c.email || '').toLowerCase().includes(q));
+    }, [customers, remoteCustomers, customerSearch]);
+    const selectCustomer = (cust) => {
+        if (!cust) {
+            setSelectedCustomerId('');
+            setSelectedCustomerObj(null);
+            setCustomerSearch('');
+            setCustomerDropdownOpen(false);
+            if (paymentMethod === 'CREDIT') {
+                setPaymentMethod('CASH');
+            }
+            return;
+        }
+        setSelectedCustomerId(cust._id);
+        setSelectedCustomerObj(cust);
+        setCustomerSearch('');
+        setCustomerDropdownOpen(false);
+        setWalkInName('');
+        setWalkInPhone('');
+        if (cust.outstandingBalance < 0) {
+            setPaymentMethod('CREDIT');
+        }
+    };
     const totals = useMemo(() => {
         let subtotal = 0;
         let tax = 0;
@@ -278,6 +366,9 @@ export function PosBillingPage() {
             setCashPaid('0');
             setOnlinePaid('0');
             setSelectedCustomerId('');
+            setSelectedCustomerObj(null);
+            setCustomerSearch('');
+            setCustomerDropdownOpen(false);
             setWalkInName('');
             setWalkInPhone('');
             setMobileTab('products');
@@ -532,25 +623,92 @@ export function PosBillingPage() {
           </div>
 
           <div className="space-y-3 border-t border-[#E5E7EB] bg-[#FFFDF5] p-4">
-            {/* Customer Select */}
-            <div>
-              <label className="label-text">Customer (Walk-in / Advance / Credit)</label>
-              <select value={selectedCustomerId} onChange={(e) => {
-                const cid = e.target.value;
-                setSelectedCustomerId(cid);
-                const cust = customers.find((x) => x._id === cid);
-                if (cust && cust.outstandingBalance < 0) {
-                    setPaymentMethod('CREDIT');
-                }
-                else if (!cid && paymentMethod === 'CREDIT') {
-                    setPaymentMethod('CASH');
-                }
-            }} className="input-field">
-                <option value="">Walk-in Customer</option>
-                {customers.map((c) => (<option key={c._id} value={c._id}>
-                    {c.name} ({c.phone}) — {c.outstandingBalance < 0 ? `Advance: ${formatINR(Math.abs(c.outstandingBalance))}` : c.outstandingBalance > 0 ? `Due: ${formatINR(c.outstandingBalance)}` : '₹0'}
-                  </option>))}
-              </select>
+            {/* Customer Search & Select */}
+            <div ref={customerPickerRef} className="relative">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="label-text mb-0">Customer (Walk-in / Advance / Credit)</label>
+                {selectedCustomer && (<button type="button" onClick={() => selectCustomer(null)} className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-red-600 hover:text-red-700">
+                    <X className="h-3 w-3"/> Clear
+                  </button>)}
+              </div>
+
+              {selectedCustomer ? (<div className="flex items-center justify-between gap-2 rounded-lg border border-[#166534]/40 bg-[#F0FDF4] px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5 truncate text-xs font-bold text-[#14532D]">
+                      <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#166534]"/>
+                      <span className="truncate">{selectedCustomer.name}</span>
+                    </p>
+                    <p className="truncate text-[11px] text-[#64748B]">{selectedCustomer.phone || 'No phone'}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${selectedCustomer.outstandingBalance < 0
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : selectedCustomer.outstandingBalance > 0
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-700'}`}>
+                      {selectedCustomer.outstandingBalance < 0
+                        ? `Advance: ${formatINR(Math.abs(selectedCustomer.outstandingBalance))}`
+                        : selectedCustomer.outstandingBalance > 0
+                            ? `Due: ${formatINR(selectedCustomer.outstandingBalance)}`
+                            : '₹0'}
+                    </span>
+                    <button type="button" onClick={() => {
+                        setCustomerSearch('');
+                        setSelectedCustomerId('');
+                        setSelectedCustomerObj(null);
+                        setCustomerDropdownOpen(true);
+                        if (paymentMethod === 'CREDIT') {
+                            setPaymentMethod('CASH');
+                        }
+                    }} className="rounded border border-[#166534]/30 bg-white px-2 py-1 text-[10px] font-semibold text-[#14532D] hover:bg-emerald-50">
+                      Change
+                    </button>
+                  </div>
+                </div>) : (<div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
+                  <input type="text" value={customerSearch} onFocus={() => setCustomerDropdownOpen(true)} onChange={(e) => {
+                        setCustomerSearch(e.target.value);
+                        setCustomerDropdownOpen(true);
+                    }} onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                            setCustomerDropdownOpen(false);
+                        }
+                        else if (e.key === 'Enter' && customerDropdownOpen && filteredCustomers.length > 0) {
+                            e.preventDefault();
+                            selectCustomer(filteredCustomers[0]);
+                        }
+                    }} placeholder="Search customer by name or mobile..." className="input-field pl-9 pr-8 text-xs"/>
+                  {customerSearch && (<button type="button" onClick={() => setCustomerSearch('')} className="absolute right-2.5 top-2.5 text-[#64748B] hover:text-[#1F2937]" title="Clear search">
+                      <X className="h-3.5 w-3.5"/>
+                    </button>)}
+
+                  {customerDropdownOpen && (<div className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-[#E5E7EB] bg-white shadow-lg">
+                      <button type="button" onClick={() => selectCustomer(null)} className="flex w-full items-center justify-between border-b border-[#E5E7EB] px-3 py-2 text-left text-xs font-semibold text-[#64748B] hover:bg-[#F8F9F7]">
+                        <span>Walk-in Customer (No Account)</span>
+                      </button>
+                      {searchingCustomers && (<p className="px-3 py-2 text-[11px] text-[#64748B]">Searching customers...</p>)}
+                      {!searchingCustomers && filteredCustomers.length === 0 ? (<p className="px-3 py-3 text-center text-xs text-[#64748B]">
+                          No matching customer found.
+                        </p>) : (filteredCustomers.map((c) => (<button key={c._id} type="button" onClick={() => selectCustomer(c)} className="flex w-full items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-[#F0FDF4]">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-semibold text-[#1F2937]">{c.name}</p>
+                              <p className="truncate text-[11px] text-[#64748B]">{c.phone || 'No phone'}</p>
+                            </div>
+                            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${c.outstandingBalance < 0
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : c.outstandingBalance > 0
+                                    ? 'bg-amber-50 text-amber-800'
+                                    : 'bg-slate-100 text-slate-600'}`}>
+                              {c.outstandingBalance < 0
+                                ? `Adv: ${formatINR(Math.abs(c.outstandingBalance))}`
+                                : c.outstandingBalance > 0
+                                    ? `Due: ${formatINR(c.outstandingBalance)}`
+                                    : '₹0'}
+                            </span>
+                          </button>)))}
+                    </div>)}
+                </div>)}
+
               {selectedCustomer && selectedCustomer.outstandingBalance < 0 && (<p className="mt-1.5 rounded-lg border border-emerald-200 bg-[#F0FDF4] px-2.5 py-1.5 text-[11px] font-semibold text-[#14532D]">
                   Pre-Paid Advance Balance: {formatINR(Math.abs(selectedCustomer.outstandingBalance))} — Select &quot;ADVANCE&quot; to deduct this bill automatically!
                 </p>)}

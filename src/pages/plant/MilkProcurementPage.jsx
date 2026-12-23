@@ -31,15 +31,20 @@ function buildFarmerWhatsAppUrl({ farmer, summary, collections, locationName }) 
           `• ${formatDate(c.collectionDate)} (${c.shift}): ${c.quantityLitres}L @ ${c.fatPercent}% Fat = ₹${Number(c.totalAmount || 0).toFixed(2)}`
       )
     : ['• No entries found.'];
+  const netPending = Number(summary.pendingBalance || 0);
+  const balanceLine =
+    netPending < 0
+      ? `*Advance Paid (To Deduct Next): ₹${Math.abs(netPending).toFixed(2)}*`
+      : `*Net Payable (Due): ₹${netPending.toFixed(2)}*`;
   const msg = [
     `*SUDDHANTA DAIRY - FARMER MILK LEDGER*`,
     ...(locationName ? [`Center: ${locationName}`] : []),
     `Farmer: ${farmer.farmerCode ? `[${farmer.farmerCode}] ` : ''}${farmer.name} (${farmer.phone})`,
     `--------------------------`,
-    `Total Milk: ${summary.totalLitres} L (Avg Fat: ${summary.avgFat}%)`,
+    `Total Milk: ${Number(summary.totalLitres || 0)} L (Avg Fat: ${Number(summary.avgFat || 0)}%)`,
     `Total Earned: ₹${Number(summary.totalEarned || 0).toFixed(2)}`,
     `Total Paid: ₹${Number(summary.totalPaid || 0).toFixed(2)}`,
-    `*Net Payable (Due): ₹${Number(summary.pendingBalance || 0).toFixed(2)}*`,
+    balanceLine,
     `--------------------------`,
     `*Recent Entries:*`,
     ...lines,
@@ -56,7 +61,12 @@ function buildMilkEntryWhatsAppUrl({ farmer, entry, previousPending, locationNam
   const isRejected = entry.qualityStatus === 'REJECTED';
   const bill = isRejected ? 0 : Number(entry.totalAmount || 0);
   const paid = isRejected || entry.paymentMethod === 'CREDIT' ? 0 : Number(entry.paidAmount || 0);
-  const updatedPending = Number((Number(previousPending || 0) + bill - paid).toFixed(2));
+  const prevBal = Number(previousPending || 0);
+  const updatedPending = Number((prevBal + bill - paid).toFixed(2));
+  const balanceLine =
+    updatedPending < 0
+      ? `*Remaining Advance Balance: ₹${Math.abs(updatedPending).toFixed(2)}*`
+      : `*Updated Pending Balance: ₹${updatedPending.toFixed(2)}*`;
   const msg = [
     `*SUDDHANTA DAIRY - MILK COLLECTION RECEIPT*`,
     ...(locationName ? [`Center: ${locationName}`] : []),
@@ -71,10 +81,12 @@ function buildMilkEntryWhatsAppUrl({ farmer, entry, previousPending, locationNam
       : [
           `Rate: ₹${Number(entry.ratePerLitre || 0).toFixed(2)}/L`,
           `*Today Bill: ₹${bill.toFixed(2)}*`,
-          ...(paid > 0 ? [`Paid Now: ₹${paid.toFixed(2)} (${entry.paymentMethod})`] : [`Mode: Credit (Ledger)`]),
+          ...(paid > 0
+            ? [`Paid Now: ₹${paid.toFixed(2)} (${entry.paymentMethod})`]
+            : [prevBal < 0 ? `Mode: Ledger (Advance Adjusted)` : `Mode: Credit (Ledger)`]),
         ]),
     `--------------------------`,
-    `*Updated Pending Balance: ₹${updatedPending.toFixed(2)}*`,
+    balanceLine,
     `Thank you! - Suddhanta Dairy`,
   ].join('\n');
   const cleanPhone = (farmer.phone || '').replace(/\D/g, '');
@@ -137,6 +149,7 @@ export function MilkProcurementPage() {
   const [tableSearch, setTableSearch] = useState('');
   const [debouncedTableSearch, setDebouncedTableSearch] = useState('');
   const [ledgerData, setLedgerData] = useState(null);
+  const [sendingWaFarmerId, setSendingWaFarmerId] = useState(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
   const [payNote, setPayNote] = useState('');
@@ -750,17 +763,38 @@ export function MilkProcurementPage() {
     }
   };
 
+  const handleSendFarmerWhatsApp = async (supplier) => {
+    if (!supplier?._id || sendingWaFarmerId) return;
+    setSendingWaFarmerId(supplier._id);
+    const waTab = window.open('about:blank', '_blank');
+    try {
+      const res = await api.get(`/plant/farmers/${supplier._id}/ledger`);
+      const data = res.data.data;
+      const waUrl = buildFarmerWhatsAppUrl({
+        farmer: data.supplier || supplier,
+        summary: data.summary || {},
+        collections: data.collections || [],
+        locationName: rateInfo.locationName,
+      });
+      if (waTab) {
+        waTab.location.href = waUrl;
+      } else {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      if (waTab) waTab.close();
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setSendingWaFarmerId(null);
+    }
+  };
+
   const handlePayFarmer = async (e) => {
     e.preventDefault();
     if (!ledgerData?.supplier?._id || payingFarmerRef.current || paying) return;
     const payVal = Number(payAmount);
-    const maxDue = Number(ledgerData.summary?.pendingBalance || 0);
     if (!Number.isFinite(payVal) || payVal <= 0) {
       dispatch(addToast({ type: 'error', message: 'Enter a valid payment amount greater than 0' }));
-      return;
-    }
-    if (payVal > maxDue + 0.01) {
-      dispatch(addToast({ type: 'error', message: `Payment cannot exceed pending balance (${formatINR(maxDue)})` }));
       return;
     }
     payingFarmerRef.current = true;
@@ -774,7 +808,14 @@ export function MilkProcurementPage() {
         notes: payNote,
         idempotencyKey: idempKey,
       });
-      dispatch(addToast({ type: 'success', message: 'Farmer payment recorded & Cash/Online Register updated!' }));
+      const currentPending = Number(ledgerData.summary?.pendingBalance || 0);
+      const isAdvance = currentPending < payVal;
+      dispatch(addToast({
+        type: 'success',
+        message: isAdvance
+          ? 'Payment & Advance recorded! Extra amount will auto-deduct from future milk bills.'
+          : 'Farmer payment recorded & Cash/Online Register updated!',
+      }));
       setPayAmount('');
       setPayNote('');
       await openFarmerLedger(ledgerData.supplier._id);
@@ -1074,12 +1115,22 @@ export function MilkProcurementPage() {
             { key: 'paid', header: 'Total Paid', render: (s) => <span className="text-emerald-700">{formatINR(s.stats?.totalPaid || 0)}</span> },
             {
               key: 'due',
-              header: 'Pending Due',
-              render: (s) => (
-                <span className={(s.stats?.pendingBalance || 0) > 0 ? 'font-bold text-red-600' : 'font-semibold text-emerald-700'}>
-                  {formatINR(s.stats?.pendingBalance || 0)}
-                </span>
-              ),
+              header: 'Balance (Due / Adv)',
+              render: (s) => {
+                const bal = Number(s.stats?.pendingBalance || 0);
+                if (bal > 0) {
+                  return <span className="font-bold text-red-600">Due: {formatINR(bal)}</span>;
+                }
+                if (bal < 0) {
+                  return (
+                    <div>
+                      <span className="font-bold text-amber-700">Adv: {formatINR(Math.abs(bal))}</span>
+                      <p className="text-[10px] text-[#64748B]">Deduct next time</p>
+                    </div>
+                  );
+                }
+                return <span className="font-semibold text-emerald-700">₹0.00</span>;
+              },
             },
             {
               key: 'act',
@@ -1096,6 +1147,15 @@ export function MilkProcurementPage() {
                   </button>
                   <button type="button" onClick={() => openFarmerLedger(s._id)} className="btn-primary px-3 py-1.5 text-xs">
                     <IndianRupee className="h-3.5 w-3.5" /> Ledger / Pay
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sendingWaFarmerId === s._id}
+                    onClick={() => handleSendFarmerWhatsApp(s)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100 disabled:opacity-60"
+                    title="Send Farmer Account on WhatsApp"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" /> {sendingWaFarmerId === s._id ? 'Opening...' : 'WhatsApp'}
                   </button>
                   <button
                     type="button"
@@ -1140,29 +1200,36 @@ export function MilkProcurementPage() {
             </div>
 
             {selectedMilkFarmer ? (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <span className="rounded bg-[#166534] px-2 py-0.5 font-mono text-xs font-bold text-white">
-                    {selectedMilkFarmer.farmerCode || 'ID'}
-                  </span>
-                  <div>
-                    <p className="text-sm font-bold text-[#14532D]">{selectedMilkFarmer.name}</p>
-                    <p className="text-[11px] text-[#475569]">
-                      {selectedMilkFarmer.phone} {selectedMilkFarmer.address ? `• ${selectedMilkFarmer.address}` : ''}
-                    </p>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-[#166534] px-2 py-0.5 font-mono text-xs font-bold text-white">
+                      {selectedMilkFarmer.farmerCode || 'ID'}
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-[#14532D]">{selectedMilkFarmer.name}</p>
+                      <p className="text-[11px] text-[#475569]">
+                        {selectedMilkFarmer.phone} {selectedMilkFarmer.address ? `• ${selectedMilkFarmer.address}` : ''}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMilkForm({ ...milkForm, supplierId: '' });
+                      setModalFarmerQuery('');
+                      setTimeout(() => farmerSearchInputRef.current?.focus(), 0);
+                    }}
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    Change
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMilkForm({ ...milkForm, supplierId: '' });
-                    setModalFarmerQuery('');
-                    setTimeout(() => farmerSearchInputRef.current?.focus(), 0);
-                  }}
-                  className="btn-secondary px-2.5 py-1 text-xs"
-                >
-                  Change
-                </button>
+                {(selectedMilkFarmer.stats?.pendingBalance || 0) < 0 && (
+                  <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                    Advance Paid Balance: {formatINR(Math.abs(selectedMilkFarmer.stats.pendingBalance))} — Keep mode &quot;Credit (Ledger)&quot; to auto-deduct from this milk bill!
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-2">
@@ -1613,9 +1680,13 @@ export function MilkProcurementPage() {
                 <p className="text-[11px] text-[#64748B]">Total Paid</p>
                 <p className="text-base font-bold text-[#1F2937]">{formatINR(ledgerData.summary.totalPaid)}</p>
               </div>
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3">
-                <p className="text-[11px] text-red-700">Pending Payable (Due)</p>
-                <p className="text-base font-bold text-red-700">{formatINR(ledgerData.summary.pendingBalance)}</p>
+              <div className={`rounded-lg border p-3 ${ledgerData.summary.pendingBalance < 0 ? 'border-amber-200 bg-amber-50' : 'border-red-200 bg-red-50'}`}>
+                <p className={`text-[11px] ${ledgerData.summary.pendingBalance < 0 ? 'text-amber-800' : 'text-red-700'}`}>
+                  {ledgerData.summary.pendingBalance < 0 ? 'Advance Paid (Deduct Next)' : 'Pending Payable (Due)'}
+                </p>
+                <p className={`text-base font-bold ${ledgerData.summary.pendingBalance < 0 ? 'text-amber-800' : 'text-red-700'}`}>
+                  {formatINR(Math.abs(ledgerData.summary.pendingBalance || 0))}
+                </p>
               </div>
             </div>
 
@@ -1638,46 +1709,52 @@ export function MilkProcurementPage() {
               </a>
             </div>
 
-            {ledgerData.summary.pendingBalance > 0 && (
-              <form onSubmit={handlePayFarmer} className="rounded-xl border border-emerald-200 bg-[#F0FDF4]/60 p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase text-[#14532D]">Settle Farmer Balance</h4>
+            <form onSubmit={handlePayFarmer} className="rounded-xl border border-emerald-200 bg-[#F0FDF4]/60 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase text-[#14532D]">
+                  {ledgerData.summary.pendingBalance > 0 ? 'Settle / Pay Extra Advance to Farmer' : 'Give Advance Payment to Farmer'}
+                </h4>
+                {ledgerData.summary.pendingBalance > 0 && (
                   <button
                     type="button"
                     onClick={() => setPayAmount(String(ledgerData.summary.pendingBalance))}
                     className="text-xs font-semibold text-[#166534] underline"
                   >
-                    Fill Full ({formatINR(ledgerData.summary.pendingBalance)})
+                    Fill Due ({formatINR(ledgerData.summary.pendingBalance)})
                   </button>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-4">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0.01"
-                    max={ledgerData.summary.pendingBalance}
-                    required
-                    placeholder="Amount (₹)"
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    className="input-field bg-white"
-                  />
-                  <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="input-field bg-white">
-                    <option value="CASH">Cash Register</option>
-                    <option value="ONLINE">Online / UPI Register</option>
-                  </select>
-                  <input
-                    placeholder="Note (optional)"
-                    value={payNote}
-                    onChange={(e) => setPayNote(e.target.value)}
-                    className="input-field bg-white"
-                  />
-                  <button type="submit" disabled={paying} className="btn-primary">
-                    <CheckCircle2 className="h-4 w-4" /> {paying ? 'Paying...' : 'Pay Now'}
-                  </button>
-                </div>
-              </form>
-            )}
+                )}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-4">
+                <input
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  required
+                  placeholder="Amount (₹)"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="input-field bg-white"
+                />
+                <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="input-field bg-white">
+                  <option value="CASH">Cash Register</option>
+                  <option value="ONLINE">Online / UPI Register</option>
+                </select>
+                <input
+                  placeholder="Note (e.g. Advance for next week)"
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                  className="input-field bg-white"
+                />
+                <button type="submit" disabled={paying} className="btn-primary">
+                  <CheckCircle2 className="h-4 w-4" /> {paying ? 'Paying...' : 'Pay / Advance'}
+                </button>
+              </div>
+              {Number(payAmount) > Math.max(0, Number(ledgerData.summary.pendingBalance || 0)) && (
+                <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                  Extra {formatINR(Number(payAmount) - Math.max(0, Number(ledgerData.summary.pendingBalance || 0)))} will be saved as Farmer Advance and auto-deducted from future milk entries!
+                </p>
+              )}
+            </form>
 
             <div className="max-h-60 overflow-y-auto rounded-lg border border-[#E5E7EB]">
               <table className="w-full text-left text-xs">

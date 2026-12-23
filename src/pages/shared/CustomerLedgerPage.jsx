@@ -1,10 +1,10 @@
-import { Download, IndianRupee, MessageCircle, Plus, Search, Trash2 } from 'lucide-react';
+import { Calendar, Download, IndianRupee, MessageCircle, Package, Plus, Receipt, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
-import { api, getApiErrorMessage } from '../../services/api';
+import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { buildWhatsAppLedgerUrl, formatDateTime, formatINR } from '../../utils/format';
@@ -23,6 +23,10 @@ export function CustomerLedgerPage() {
     const [newCust, setNewCust] = useState({ name: '', phone: '', address: '', openingBalance: '0', creditLimit: '5000' });
     const [activeCustomer, setActiveCustomer] = useState(null);
     const [ledgerData, setLedgerData] = useState(null);
+    const [ledgerTab, setLedgerTab] = useState('items');
+    const [ledgerStartDate, setLedgerStartDate] = useState('');
+    const [ledgerEndDate, setLedgerEndDate] = useState('');
+    const [ledgerLoading, setLedgerLoading] = useState(false);
     const [payOpen, setPayOpen] = useState(false);
     const [payForm, setPayForm] = useState({ amount: '', paymentMethod: 'CASH', paymentType: 'ADVANCE', note: '' });
     const [deleteCustomerTarget, setDeleteCustomerTarget] = useState(null);
@@ -83,16 +87,48 @@ export function CustomerLedgerPage() {
     const activeShopName = user?.plant?.name || user?.shop?.name || (locationType === 'PLANT'
         ? plants.find((p) => p._id === selectedPlantId)?.name
         : shops.find((s) => s._id === selectedShopId)?.name) || '';
-    const openLedger = async (c) => {
+    const openLedger = async (c, start = ledgerStartDate, end = ledgerEndDate) => {
         setActiveCustomer(c);
+        setLedgerLoading(true);
         try {
-            const locParam = buildLocParams('?');
-            const res = await api.get(`/customers/${c._id}/ledger${locParam}`);
+            const qs = new URLSearchParams();
+            if (user?.role === 'SUPER_ADMIN') {
+                if (locationType === 'PLANT' && selectedPlantId) {
+                    qs.set('locationType', 'PLANT');
+                    qs.set('plantId', selectedPlantId);
+                } else if (locationType === 'SHOP' && selectedShopId) {
+                    qs.set('locationType', 'SHOP');
+                    qs.set('shopId', selectedShopId);
+                }
+            }
+            if (start) qs.set('startDate', start);
+            if (end) qs.set('endDate', end);
+            const qStr = qs.toString();
+            const res = await api.get(`/customers/${c._id}/ledger${qStr ? `?${qStr}` : ''}`);
             setLedgerData(res.data.data);
         }
         catch (err) {
             dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
         }
+        finally {
+            setLedgerLoading(false);
+        }
+    };
+    const applyLedgerMonthPreset = (offsetMonths) => {
+        if (offsetMonths === null) {
+            setLedgerStartDate('');
+            setLedgerEndDate('');
+            if (activeCustomer) openLedger(activeCustomer, '', '');
+            return;
+        }
+        const now = new Date(Date.now() + 5.5 * 3600000);
+        const y = now.getUTCFullYear();
+        const m = now.getUTCMonth() + offsetMonths;
+        const start = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+        const end = offsetMonths === 0 ? now.toISOString().slice(0, 10) : new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10);
+        setLedgerStartDate(start);
+        setLedgerEndDate(end);
+        if (activeCustomer) openLedger(activeCustomer, start, end);
     };
     const [creatingCustomer, setCreatingCustomer] = useState(false);
     const handleCreateCustomer = async (e) => {
@@ -228,6 +264,7 @@ export function CustomerLedgerPage() {
                 totalPurchase: data?.summary?.totalPurchase ?? 0,
                 totalPaid: data?.summary?.totalPaid ?? 0,
                 outstanding: data?.summary?.outstanding ?? customer.outstandingBalance ?? 0,
+                productSummary: data?.productSummary || [],
                 entries: data?.entries || [],
             });
             if (waTab) {
@@ -248,17 +285,31 @@ export function CustomerLedgerPage() {
     };
     const downloadPdf = async (custId) => {
         try {
-            const locParam = buildLocParams('?');
-            const res = await api.get(`/customers/${custId}/ledger/pdf${locParam}`, { responseType: 'blob' });
+            const qs = new URLSearchParams();
+            if (user?.role === 'SUPER_ADMIN') {
+                if (locationType === 'PLANT' && selectedPlantId) {
+                    qs.set('locationType', 'PLANT');
+                    qs.set('plantId', selectedPlantId);
+                } else if (locationType === 'SHOP' && selectedShopId) {
+                    qs.set('locationType', 'SHOP');
+                    qs.set('shopId', selectedShopId);
+                }
+            }
+            if (ledgerStartDate) qs.set('startDate', ledgerStartDate);
+            if (ledgerEndDate) qs.set('endDate', ledgerEndDate);
+            const qStr = qs.toString();
+            const res = await api.get(`/customers/${custId}/ledger/pdf${qStr ? `?${qStr}` : ''}`, { responseType: 'blob' });
             const url = URL.createObjectURL(res.data);
             const a = document.createElement('a');
             a.href = url;
             a.download = `customer-ledger-${custId}.pdf`;
+            document.body.appendChild(a);
             a.click();
-            URL.revokeObjectURL(url);
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
         catch (err) {
-            dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+            dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
         }
     };
     return (<div className="space-y-5">
@@ -332,12 +383,46 @@ export function CustomerLedgerPage() {
       <Modal open={Boolean(activeCustomer) && Boolean(ledgerData) && !payOpen && !deleteEntryTarget} onClose={() => {
             setActiveCustomer(null);
             setLedgerData(null);
-        }} title={`Monthly Account & Ledger — ${activeCustomer?.name || ''}`} maxWidth="max-w-3xl">
+            setLedgerStartDate('');
+            setLedgerEndDate('');
+            setLedgerTab('items');
+        }} title={`Customer Record & Ledger — ${activeCustomer?.name || ''}`} maxWidth="max-w-4xl">
         {activeCustomer && ledgerData && (<div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#14532D]">
+                  <Calendar className="h-3.5 w-3.5"/> Period:
+                </span>
+                <button type="button" onClick={() => applyLedgerMonthPreset(null)} className={`rounded-lg px-2 py-1 text-xs font-semibold ${!ledgerStartDate && !ledgerEndDate ? 'bg-[#166534] text-white' : 'border border-[#E5E7EB] bg-white text-[#475569]'}`}>
+                  All History
+                </button>
+                <button type="button" onClick={() => applyLedgerMonthPreset(0)} className="rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-xs font-semibold text-[#475569] hover:bg-[#F0FDF4]">
+                  This Month
+                </button>
+                <button type="button" onClick={() => applyLedgerMonthPreset(-1)} className="rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-xs font-semibold text-[#475569] hover:bg-[#F0FDF4]">
+                  Last Month
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input type="date" value={ledgerStartDate} onChange={(e) => {
+                  const next = e.target.value;
+                  setLedgerStartDate(next);
+                  openLedger(activeCustomer, next, ledgerEndDate);
+                }} className="input-field w-auto bg-white py-1 text-xs"/>
+                <span className="text-xs text-[#64748B]">to</span>
+                <input type="date" value={ledgerEndDate} onChange={(e) => {
+                  const next = e.target.value;
+                  setLedgerEndDate(next);
+                  openLedger(activeCustomer, ledgerStartDate, next);
+                }} className="input-field w-auto bg-white py-1 text-xs"/>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3">
-                <p className="text-xs text-[#64748B]">Total Purchase</p>
-                <p className="text-lg font-bold">{formatINR(ledgerData.summary.totalPurchase)}</p>
+                <p className="text-xs text-[#64748B]">Total Bills / Credit</p>
+                <p className="text-lg font-bold">{formatINR(ledgerData.summary.totalBillsValue ?? ledgerData.summary.totalPurchase)}</p>
+                <p className="text-[11px] text-[#64748B]">{ledgerData.summary.totalBillsCount || 0} bills • Ledger Debit: {formatINR(ledgerData.summary.totalPurchase)}</p>
               </div>
               <div className="rounded-lg border border-[#E5E7EB] bg-[#F0FDF4] p-3">
                 <p className="text-xs text-[#64748B]">Total Paid / Advance</p>
@@ -352,45 +437,112 @@ export function CustomerLedgerPage() {
                 </div>)}
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2">
-              <a href={buildWhatsAppLedgerUrl({
-                phone: activeCustomer.phone,
-                customerName: activeCustomer.name,
-                shopName: activeShopName,
-                totalPurchase: ledgerData.summary.totalPurchase,
-                totalPaid: ledgerData.summary.totalPaid,
-                outstanding: ledgerData.summary.outstanding,
-                entries: ledgerData.entries,
-            })} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-2 text-xs font-semibold text-[#166534] hover:bg-emerald-100">
-                <MessageCircle className="h-4 w-4"/> WhatsApp Statement
-              </a>
-              <button onClick={() => downloadPdf(activeCustomer._id)} className="btn-secondary text-xs">
-                <Download className="h-4 w-4"/> PDF Statement
-              </button>
-              <button onClick={() => openCollectModal(activeCustomer)} className="btn-primary text-xs">
-                <IndianRupee className="h-4 w-4"/> Add Advance / Pay
-              </button>
+            {/* Product-wise Total Purchased Breakdown */}
+            <div className="rounded-xl border border-[#E5E7EB] bg-[#FFFDF5] p-3">
+              <div className="mb-2 flex items-center gap-1.5">
+                <Package className="h-4 w-4 text-[#166534]"/>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-[#14532D]">
+                  Total Products Purchased by {activeCustomer.name} (Milk, Paneer, Ghee...)
+                </h4>
+              </div>
+              {!(ledgerData.productSummary || []).length ? (<p className="text-xs text-[#64748B]">No itemized POS/Online purchases recorded in this period.</p>) : (<div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {ledgerData.productSummary.map((p) => (<div key={p.productId || p.productName} className="flex items-center justify-between rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs">
+                      <div>
+                        <p className="font-bold text-[#1F2937]">{p.productName}</p>
+                        <p className="font-semibold text-[#166534]">{p.totalQuantity} {p.unit}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-bold text-[#14532D]">{formatINR(p.totalAmount)}</p>
+                        <p className="text-[10px] text-[#64748B]">{p.billsCount} bills</p>
+                      </div>
+                    </div>))}
+                </div>)}
             </div>
 
-            <DataTable data={ledgerData.entries} emptyMessage="No ledger entries yet." columns={[
-                { key: 'dt', header: 'Date', render: (e) => <span className="text-xs">{formatDateTime(e.createdAt)}</span> },
-                { key: 'tp', header: 'Type', render: (e) => <StatusBadge status={e.entryType}/> },
-                { key: 'nt', header: 'Note', render: (e) => <span className="text-xs">{e.note}</span> },
-                { key: 'db', header: 'Debit', render: (e) => (e.debitAmount ? formatINR(e.debitAmount) : '-') },
-                { key: 'cr', header: 'Credit', render: (e) => (e.creditAmount ? <span className="text-emerald-700">{formatINR(e.creditAmount)}</span> : '-') },
-                {
-                    key: 'bl',
-                    header: 'Balance',
-                    render: (e) => e.balanceAfter < 0 ? (<span className="font-semibold text-[#166534]">{formatINR(Math.abs(e.balanceAfter))} Adv</span>) : e.balanceAfter > 0 ? (<span className="font-semibold text-red-600">{formatINR(e.balanceAfter)} Due</span>) : (<span className="text-[#64748B]">₹0</span>),
-                },
-                {
-                    key: 'del',
-                    header: '',
-                    render: (e) => ['PAYMENT', 'OPENING', 'ADJUSTMENT'].includes(e.entryType) ? (<button type="button" onClick={() => setDeleteEntryTarget(e)} className="rounded p-1 text-red-600 hover:bg-red-50" title="Delete Ledger Entry">
-                          <Trash2 className="h-3.5 w-3.5"/>
-                        </button>) : (<span className="text-[10px] text-[#94A3B8]" title="Cancel or return from Counter Sales">POS</span>),
-                },
-            ]}/>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setLedgerTab('items')} className={ledgerTab === 'items' ? 'btn-primary text-xs' : 'btn-secondary text-xs'}>
+                  <Package className="h-3.5 w-3.5"/> Item Purchase History ({(ledgerData.purchaseHistory || []).length})
+                </button>
+                <button type="button" onClick={() => setLedgerTab('ledger')} className={ledgerTab === 'ledger' ? 'btn-primary text-xs' : 'btn-secondary text-xs'}>
+                  <Receipt className="h-3.5 w-3.5"/> Accounting Ledger ({(ledgerData.entries || []).length})
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a href={buildWhatsAppLedgerUrl({
+                  phone: activeCustomer.phone,
+                  customerName: activeCustomer.name,
+                  shopName: activeShopName,
+                  totalPurchase: ledgerData.summary.totalPurchase,
+                  totalPaid: ledgerData.summary.totalPaid,
+                  outstanding: ledgerData.summary.outstanding,
+                  productSummary: ledgerData.productSummary || [],
+                  entries: ledgerData.entries,
+              })} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-2 text-xs font-semibold text-[#166534] hover:bg-emerald-100">
+                  <MessageCircle className="h-4 w-4"/> WhatsApp Statement
+                </a>
+                <button onClick={() => downloadPdf(activeCustomer._id)} className="btn-secondary text-xs">
+                  <Download className="h-4 w-4"/> PDF Statement
+                </button>
+                <button onClick={() => openCollectModal(activeCustomer)} className="btn-primary text-xs">
+                  <IndianRupee className="h-4 w-4"/> Add Advance / Pay
+                </button>
+              </div>
+            </div>
+
+            {ledgerTab === 'items' ? (<DataTable loading={ledgerLoading} data={ledgerData.purchaseHistory || []} emptyMessage="No itemized purchases recorded for this customer in selected period." columns={[
+                  {
+                      key: 'dt',
+                      header: 'Date & Time',
+                      render: (p) => (<div>
+                      <p className="text-xs font-medium">{formatDateTime(p.date)}</p>
+                      <p className="font-mono text-[11px] font-bold text-[#14532D]">{p.referenceNumber} ({p.source})</p>
+                    </div>),
+                  },
+                  {
+                      key: 'items',
+                      header: 'Products Taken (Qty & Rate)',
+                      render: (p) => (<div className="space-y-0.5 text-xs">
+                      {(p.items || []).length ? p.items.map((it, idx) => (<p key={idx} className="text-[#1F2937]">
+                          <strong>{it.productName}</strong>: {it.quantity} {it.unit} &times; {formatINR(it.unitPrice)} = <span className="font-semibold text-[#166534]">{formatINR(it.totalAmount)}</span>
+                        </p>)) : (<span className="text-[#64748B]">-</span>)}
+                    </div>),
+                  },
+                  { key: 'mode', header: 'Payment', render: (p) => <StatusBadge status={p.paymentMethod}/> },
+                  {
+                      key: 'tot',
+                      header: 'Bill Total',
+                      render: (p) => (<div className="text-xs">
+                      <p className="font-bold text-[#166534]">{formatINR(p.totalAmount)}</p>
+                      {p.creditAmount > 0 && <p className="text-[10px] text-red-600">Credit: {formatINR(p.creditAmount)}</p>}
+                    </div>),
+                  },
+              ]}/>) : (<DataTable loading={ledgerLoading} data={ledgerData.entries} emptyMessage="No ledger entries yet." columns={[
+                  { key: 'dt', header: 'Date', render: (e) => <span className="text-xs">{formatDateTime(e.createdAt)}</span> },
+                  { key: 'tp', header: 'Type', render: (e) => <StatusBadge status={e.entryType}/> },
+                  {
+                      key: 'nt',
+                      header: 'Note & Items',
+                      render: (e) => (<div className="text-xs">
+                      <p>{e.note}</p>
+                      {e.itemsSummaryText && <p className="mt-0.5 font-medium text-[#166534]">{e.itemsSummaryText}</p>}
+                    </div>),
+                  },
+                  { key: 'db', header: 'Debit', render: (e) => (e.debitAmount ? formatINR(e.debitAmount) : '-') },
+                  { key: 'cr', header: 'Credit', render: (e) => (e.creditAmount ? <span className="text-emerald-700">{formatINR(e.creditAmount)}</span> : '-') },
+                  {
+                      key: 'bl',
+                      header: 'Balance',
+                      render: (e) => e.balanceAfter < 0 ? (<span className="font-semibold text-[#166534]">{formatINR(Math.abs(e.balanceAfter))} Adv</span>) : e.balanceAfter > 0 ? (<span className="font-semibold text-red-600">{formatINR(e.balanceAfter)} Due</span>) : (<span className="text-[#64748B]">₹0</span>),
+                  },
+                  {
+                      key: 'del',
+                      header: '',
+                      render: (e) => ['PAYMENT', 'OPENING', 'ADJUSTMENT'].includes(e.entryType) ? (<button type="button" onClick={() => setDeleteEntryTarget(e)} className="rounded p-1 text-red-600 hover:bg-red-50" title="Delete Ledger Entry">
+                            <Trash2 className="h-3.5 w-3.5"/>
+                          </button>) : (<span className="text-[10px] text-[#94A3B8]" title="Cancel or return from Counter Sales">POS</span>),
+                  },
+              ]}/>)}
           </div>)}
       </Modal>
 

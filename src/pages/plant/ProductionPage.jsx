@@ -574,7 +574,7 @@ export function ProductionPage() {
                         </>
                       ) : (
                         <div className="text-[#64748B]">
-                          <p>Not sold via POS yet</p>
+                          <p>Not sold yet</p>
                           <p className="text-[10px]">Stock left: {r.remainingQuantity} {r.productId?.unit}</p>
                         </div>
                       )}
