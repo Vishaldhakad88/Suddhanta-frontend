@@ -436,6 +436,26 @@ export function CounterSalesPage() {
               </div>
             ),
           },
+          {
+            key: 'items',
+            header: 'Products',
+            render: (s) => {
+              const items = Array.isArray(s.items) ? s.items : [];
+              if (!items.length) return <span className="text-xs text-[#64748B]">-</span>;
+              return (
+                <div className="max-w-[240px] space-y-0.5 text-xs">
+                  {items.map((it, idx) => (
+                    <p key={idx} className="text-[#1F2937]">
+                      <span className="font-semibold">{it.productName}</span>{' '}
+                      <span className="text-[#166534] font-medium">
+                        ({it.quantity} {it.unit})
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              );
+            },
+          },
           { key: 'mode', header: 'Mode', render: (s) => <StatusBadge status={s.paymentMethod} /> },
           { key: 'total', header: 'Total', render: (s) => <span className="font-bold">{formatINR(s.totalAmount)}</span> },
           { key: 'paid', header: 'Paid / Credit', render: (s) => `${formatINR(s.paidAmount)} / ${formatINR(s.creditAmount)}` },

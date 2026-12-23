@@ -168,6 +168,7 @@ export function MilkProcurementPage() {
   });
   const [collectionPdfStart, setCollectionPdfStart] = useState(getLocalTodayIso);
   const [collectionPdfEnd, setCollectionPdfEnd] = useState(getLocalTodayIso);
+  const [collectionPdfFarmerId, setCollectionPdfFarmerId] = useState('');
   const [downloadingCollectionPdf, setDownloadingCollectionPdf] = useState(false);
   const [pdfStartDate, setPdfStartDate] = useState('');
   const [pdfEndDate, setPdfEndDate] = useState('');
@@ -813,14 +814,18 @@ export function MilkProcurementPage() {
     }
   };
 
-  const handleDownloadCollectionsPdf = async (start = collectionPdfStart, end = collectionPdfEnd) => {
+  const handleDownloadCollectionsPdf = async (start = collectionPdfStart, end = collectionPdfEnd, farmerId = collectionPdfFarmerId) => {
     if (downloadingCollectionPdf) return;
     setDownloadingCollectionPdf(true);
     try {
       const qs = new URLSearchParams(buildScopeQuery());
       if (start) qs.set('startDate', start);
       if (end) qs.set('endDate', end);
-      if (debouncedTableSearch) qs.set('search', debouncedTableSearch);
+      if (farmerId) {
+        qs.set('supplierId', farmerId);
+      } else if (debouncedTableSearch) {
+        qs.set('search', debouncedTableSearch);
+      }
       const qStr = qs.toString();
       const res = await api.get(`/plant/milk-collections/pdf${qStr ? `?${qStr}` : ''}`, {
         responseType: 'blob',
@@ -828,8 +833,12 @@ export function MilkProcurementPage() {
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url;
+      const selectedFarmer = farmerId ? suppliers.find((s) => s._id === farmerId) : null;
+      const farmerSlug = selectedFarmer
+        ? `${String(selectedFarmer.farmerCode || selectedFarmer.name).replace(/[^a-zA-Z0-9._-]/g, '-')}-`
+        : '';
       const period = start && end && start !== end ? `${start}-to-${end}` : (start || end || getLocalTodayIso());
-      a.download = `milk-collection-${period}.pdf`;
+      a.download = `milk-collection-${farmerSlug}${period}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1094,6 +1103,21 @@ export function MilkProcurementPage() {
 
           <div className="card flex flex-wrap items-end justify-between gap-3 bg-[#FFFDF5] p-3.5 text-xs">
             <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[180px]">
+                <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">Farmer (Optional)</label>
+                <select
+                  value={collectionPdfFarmerId}
+                  onChange={(e) => setCollectionPdfFarmerId(e.target.value)}
+                  className="input-field bg-white py-1.5 text-xs"
+                >
+                  <option value="">All Farmers</option>
+                  {suppliers.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.farmerCode ? `[${s.farmerCode}] ` : ''}{s.name}{s.phone ? ` (${s.phone})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">From Date</label>
                 <input
