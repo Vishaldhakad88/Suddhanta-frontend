@@ -4,7 +4,6 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  MessageCircle,
   Plus,
   Power,
   Search,
@@ -14,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
@@ -696,7 +696,7 @@ export function StaffManagementPage() {
                 rel="noreferrer"
                 className="btn-primary text-xs"
               >
-                <MessageCircle className="h-4 w-4" /> Send on WhatsApp
+                <WhatsAppIcon className="h-4 w-4" /> Send on WhatsApp
               </a>
             </div>
           </div>

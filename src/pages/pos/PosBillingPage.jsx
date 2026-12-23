@@ -1,7 +1,8 @@
-import { ArrowLeft, CheckCircle2, Download, Droplets, Minus, Plus, Printer, Scale, Search, Share2, ShoppingBag, Trash2, UserCheck, X, } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, Droplets, Minus, Plus, Printer, Scale, Search, ShoppingBag, Trash2, UserCheck, X, } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveProductImage } from '../../components/customer/StoreProductCard';
 import { Modal } from '../../components/ui/Modal';
+import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
@@ -931,7 +932,7 @@ export function PosBillingPage() {
                 totalAmount: completedInvoice.totalAmount,
                 items: completedInvoice.itemsSnapshot,
             })} target="_blank" rel="noreferrer" className="btn-primary text-xs">
-                <Share2 className="h-4 w-4"/> WhatsApp
+                <WhatsAppIcon className="h-4 w-4" /> WhatsApp
               </a>
             </div>
           </div>)}

@@ -1,9 +1,10 @@
-import { CheckCircle2, Droplets, IndianRupee, MessageCircle, Pencil, Plus, Search, Settings2, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { CheckCircle2, Droplets, IndianRupee, Pencil, Plus, Search, Settings2, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
@@ -1155,7 +1156,7 @@ export function MilkProcurementPage() {
                     className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-2.5 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100 disabled:opacity-60"
                     title="Send Farmer Account on WhatsApp"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" /> {sendingWaFarmerId === s._id ? 'Opening...' : 'WhatsApp'}
+                    <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" /> {sendingWaFarmerId === s._id ? 'Opening...' : 'WhatsApp'}
                   </button>
                   <button
                     type="button"
@@ -1492,7 +1493,7 @@ export function MilkProcurementPage() {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-bold text-[#166534] underline"
                 >
-                  <MessageCircle className="h-3.5 w-3.5" /> Open Receipt ({lastSavedWhatsApp.farmerName})
+                  <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" /> Open Receipt ({lastSavedWhatsApp.farmerName})
                 </a>
               )}
             </div>
@@ -1705,7 +1706,7 @@ export function MilkProcurementPage() {
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100"
               >
-                <MessageCircle className="h-4 w-4" /> Send Ledger on WhatsApp
+                <WhatsAppIcon className="h-4 w-4 text-[#25D366]" /> Send Ledger on WhatsApp
               </a>
             </div>
 
