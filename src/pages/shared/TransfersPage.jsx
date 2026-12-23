@@ -26,6 +26,8 @@ export function TransfersPage() {
     const [receiveTarget, setReceiveTarget] = useState(null);
     const [receiveInputs, setReceiveInputs] = useState({});
     const [payTarget, setPayTarget] = useState(null);
+    const [payShopTarget, setPayShopTarget] = useState(null);
+    const [payMode, setPayMode] = useState('SINGLE');
     const [payForm, setPayForm] = useState({ amount: '', paymentMethod: 'CASH', note: '', updateGala: false });
     const [historyTarget, setHistoryTarget] = useState(null);
     const [submitting, setSubmitting] = useState(false);
@@ -235,10 +237,47 @@ export function TransfersPage() {
         }
     };
 
+    const getShopBalanceForTransfer = useCallback((tr) => {
+        if (!tr)
+            return null;
+        const tShopId = String(tr.toShopId?._id || tr.toShopId || '');
+        const tPlantId = String(tr.fromPlantId?._id || tr.fromPlantId || '');
+        return shopBalances.find((sb) => String(sb.shopId) === tShopId && String(sb.plantId) === tPlantId) || null;
+    }, [shopBalances]);
+
+    const activePayShopBalance = useMemo(() => {
+        if (payShopTarget)
+            return payShopTarget;
+        return getShopBalanceForTransfer(payTarget);
+    }, [payShopTarget, payTarget, getShopBalanceForTransfer]);
+
+    const closePayModal = () => {
+        setPayTarget(null);
+        setPayShopTarget(null);
+        setPayMode('SINGLE');
+    };
+
     const openPayModal = (tr) => {
+        const sb = getShopBalanceForTransfer(tr);
+        const challanDue = Number(tr.pendingAmount || 0);
+        const shopDue = Number(sb?.totalPending || challanDue);
         setPayTarget(tr);
+        setPayShopTarget(null);
+        setPayMode(shopDue > challanDue + 0.01 ? 'SHOP_TOTAL' : 'SINGLE');
         setPayForm({
-            amount: String(Number(tr.pendingAmount || 0)),
+            amount: String(challanDue),
+            paymentMethod: 'CASH',
+            note: '',
+            updateGala: false,
+        });
+    };
+
+    const openShopPayModal = (sb) => {
+        setPayTarget(null);
+        setPayShopTarget(sb);
+        setPayMode('SHOP_TOTAL');
+        setPayForm({
+            amount: String(Number(sb.totalPending || 0)),
             paymentMethod: 'CASH',
             note: '',
             updateGala: false,
@@ -247,40 +286,68 @@ export function TransfersPage() {
 
     const handleRecordPayment = async (e) => {
         e.preventDefault();
-        if (!payTarget || submitting)
+        if ((!payTarget && !payShopTarget) || submitting)
             return;
         const amt = Number(payForm.amount || 0);
         if (!Number.isFinite(amt) || amt <= 0) {
             dispatch(addToast({ type: 'error', message: 'Enter a valid payment amount greater than zero' }));
             return;
         }
-        if (amt > Number(payTarget.pendingAmount || 0) + 0.01) {
-            dispatch(addToast({ type: 'error', message: `Amount cannot exceed pending balance (${formatINR(payTarget.pendingAmount)})` }));
+        const isShopTotalMode = Boolean(payShopTarget) || payMode === 'SHOP_TOTAL';
+        const maxDue = isShopTotalMode
+            ? Number(activePayShopBalance?.totalPending ?? payTarget?.pendingAmount ?? 0)
+            : Number(payTarget?.pendingAmount || 0);
+        if (amt > maxDue + 0.01) {
+            dispatch(addToast({ type: 'error', message: `Amount cannot exceed pending balance (${formatINR(maxDue)})` }));
             return;
         }
         setSubmitting(true);
         try {
-            const res = await api.post(`/inventory/transfers/${payTarget._id}/payments`, {
-                idempotencyKey: `trn-pay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                amount: amt,
-                paymentMethod: payForm.paymentMethod,
-                note: payForm.note || undefined,
-                updateGala: Boolean(payForm.updateGala),
-            });
-            dispatch(addToast({ type: 'success', message: 'Transfer payment recorded successfully' }));
-            const updated = res.data.data;
-            if (historyTarget && updated && historyTarget._id === updated._id) {
-                setHistoryTarget((prev) => (prev
-                    ? {
-                        ...prev,
-                        ...updated,
-                        fromPlantId: updated.fromPlantId && typeof updated.fromPlantId === 'object' ? updated.fromPlantId : prev.fromPlantId,
-                        toShopId: updated.toShopId && typeof updated.toShopId === 'object' ? updated.toShopId : prev.toShopId,
-                        items: prev.items,
-                    }
-                    : prev));
+            const idempKey = `trn-pay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+            if (isShopTotalMode) {
+                const toShopId = String(payShopTarget?.shopId || payTarget?.toShopId?._id || payTarget?.toShopId || '');
+                const fromPlantId = String(payShopTarget?.plantId || payTarget?.fromPlantId?._id || payTarget?.fromPlantId || '') || undefined;
+                const res = await api.post('/inventory/transfers/shop-payments', {
+                    idempotencyKey: idempKey,
+                    toShopId,
+                    fromPlantId,
+                    priorityTransferId: payTarget?._id || undefined,
+                    amount: amt,
+                    paymentMethod: payForm.paymentMethod,
+                    note: payForm.note || undefined,
+                    updateGala: Boolean(payForm.updateGala),
+                });
+                const settledCount = res.data?.data?.settledTransfers?.length || 0;
+                const totalApplied = Number(res.data?.data?.totalApplied ?? amt);
+                dispatch(addToast({
+                    type: 'success',
+                    message: res.data?.message || `Settled ${formatINR(totalApplied)} across ${settledCount} transfer(s)`,
+                }));
+                setHistoryTarget(null);
             }
-            setPayTarget(null);
+            else {
+                const res = await api.post(`/inventory/transfers/${payTarget._id}/payments`, {
+                    idempotencyKey: idempKey,
+                    amount: amt,
+                    paymentMethod: payForm.paymentMethod,
+                    note: payForm.note || undefined,
+                    updateGala: Boolean(payForm.updateGala),
+                });
+                dispatch(addToast({ type: 'success', message: 'Transfer payment recorded successfully' }));
+                const updated = res.data.data;
+                if (historyTarget && updated && historyTarget._id === updated._id) {
+                    setHistoryTarget((prev) => (prev
+                        ? {
+                            ...prev,
+                            ...updated,
+                            fromPlantId: updated.fromPlantId && typeof updated.fromPlantId === 'object' ? updated.fromPlantId : prev.fromPlantId,
+                            toShopId: updated.toShopId && typeof updated.toShopId === 'object' ? updated.toShopId : prev.toShopId,
+                            items: prev.items,
+                        }
+                        : prev));
+                }
+            }
+            closePayModal();
             loadData();
         }
         catch (err) {
@@ -330,6 +397,9 @@ export function TransfersPage() {
                   <p className={`text-xs font-bold ${sb.totalPending > 0 ? 'text-red-600' : 'text-[#166534]'}`}>
                     {sb.totalPending > 0 ? `Due: ${formatINR(sb.totalPending)}` : 'Settled (₹0)'}
                   </p>
+                  {sb.totalPending > 0 && (<button type="button" onClick={() => openShopPayModal(sb)} className="mt-1 inline-flex items-center gap-1 rounded-md bg-[#166534] px-2 py-1 text-[10px] font-semibold text-white hover:bg-[#14532D]">
+                      <Banknote className="h-3 w-3"/> Settle Total Due
+                    </button>)}
                 </div>
               </div>))}
           </div>
@@ -575,52 +645,108 @@ export function TransfersPage() {
       </Modal>
 
       {/* Record Transfer Payment Modal */}
-      <Modal open={Boolean(payTarget)} onClose={() => setPayTarget(null)} title={`Record Transfer Payment — ${payTarget?.challanNumber || ''}`}>
-        {payTarget && (<form onSubmit={handleRecordPayment} className="space-y-4">
-            <div className="grid grid-cols-3 gap-2 rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3 text-xs">
-              <div>
-                <p className="text-[#64748B]">Total Bill</p>
-                <p className="font-bold text-[#1F2937]">{formatINR(payTarget.totalAmount)}</p>
-              </div>
-              <div>
-                <p className="text-[#64748B]">Paid So Far</p>
-                <p className="font-bold text-[#166534]">{formatINR(payTarget.paidAmount)}</p>
-              </div>
-              <div>
-                <p className="text-[#64748B]">Pending Due</p>
-                <p className="font-bold text-red-600">{formatINR(payTarget.pendingAmount)}</p>
-              </div>
-            </div>
+      <Modal open={Boolean(payTarget || payShopTarget)} onClose={closePayModal} title={payShopTarget ? `Settle Shop Total Due — ${payShopTarget.shopName}` : `Record Transfer Payment — ${payTarget?.challanNumber || ''}`}>
+        {(payTarget || payShopTarget) && (() => {
+            const challanDue = Number(payTarget?.pendingAmount || 0);
+            const shopTotalDue = Number(activePayShopBalance?.totalPending ?? challanDue);
+            const hasMultipleDue = Boolean(payTarget) && shopTotalDue > challanDue + 0.01;
+            const isShopMode = Boolean(payShopTarget) || payMode === 'SHOP_TOTAL';
+            const effectiveMax = isShopMode ? shopTotalDue : challanDue;
+            const enteredAmt = Number(payForm.amount || 0);
+            const overflowToOthers = payTarget && isShopMode && enteredAmt > challanDue + 0.01
+                ? Number(Math.min(shopTotalDue - challanDue, enteredAmt - challanDue).toFixed(2))
+                : 0;
+            const remainingShopAfterPay = Number(Math.max(0, shopTotalDue - (Number.isFinite(enteredAmt) ? enteredAmt : 0)).toFixed(2));
+            return (<form onSubmit={handleRecordPayment} className="space-y-4">
+              {payTarget && (<div className="grid grid-cols-3 gap-2 rounded-lg border border-[#E5E7EB] bg-[#FFFDF5] p-3 text-xs">
+                  <div>
+                    <p className="text-[#64748B]">This Challan Bill</p>
+                    <p className="font-bold text-[#1F2937]">{formatINR(payTarget.totalAmount)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[#64748B]">Paid So Far</p>
+                    <p className="font-bold text-[#166534]">{formatINR(payTarget.paidAmount)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[#64748B]">This Challan Due</p>
+                    <p className="font-bold text-red-600">{formatINR(challanDue)}</p>
+                  </div>
+                </div>)}
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="label-text">Payment Amount (₹)</label>
-                <input type="number" step="0.01" min="0.01" max={payTarget.pendingAmount} required value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} className="input-field"/>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/70 px-3.5 py-2.5 text-xs">
+                <div>
+                  <p className="font-semibold text-[#64748B]">
+                    Shop Total Pending Due ({activePayShopBalance?.shopName || payTarget?.toShopId?.name || 'Shop'})
+                  </p>
+                  <p className="text-base font-bold text-red-700">{formatINR(shopTotalDue)}</p>
+                  {activePayShopBalance?.challanCount > 1 && (<p className="text-[11px] text-[#64748B]">
+                      Across {activePayShopBalance.challanCount} challan(s) from {activePayShopBalance.plantName}
+                    </p>)}
+                </div>
+                <button type="button" onClick={() => {
+                    if (payTarget)
+                        setPayMode('SHOP_TOTAL');
+                    setPayForm((prev) => ({ ...prev, amount: String(shopTotalDue) }));
+                }} className="rounded-lg border border-[#166534]/30 bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#14532D] hover:bg-[#F0FDF4]">
+                  Fill Total ({formatINR(shopTotalDue)})
+                </button>
               </div>
-              <div>
-                <label className="label-text">Payment Mode</label>
-                <select value={payForm.paymentMethod} onChange={(e) => setPayForm({ ...payForm, paymentMethod: e.target.value })} className="input-field">
-                  <option value="CASH">Cash</option>
-                  <option value="ONLINE">Online / UPI</option>
-                </select>
+
+              {hasMultipleDue && (<div className="grid grid-cols-2 gap-2 rounded-lg border border-[#E5E7EB] bg-slate-50 p-1 text-xs">
+                  <button type="button" onClick={() => {
+                        setPayMode('SINGLE');
+                        if (Number(payForm.amount || 0) > challanDue) {
+                            setPayForm((prev) => ({ ...prev, amount: String(challanDue) }));
+                        }
+                    }} className={`rounded-md px-2.5 py-1.5 font-semibold transition ${payMode === 'SINGLE' ? 'bg-white text-[#14532D] shadow-sm' : 'text-[#64748B]'}`}>
+                    This Challan ({formatINR(challanDue)})
+                  </button>
+                  <button type="button" onClick={() => setPayMode('SHOP_TOTAL')} className={`rounded-md px-2.5 py-1.5 font-semibold transition ${payMode === 'SHOP_TOTAL' ? 'bg-[#166534] text-white shadow-sm' : 'text-[#64748B]'}`}>
+                    Shop Total ({formatINR(shopTotalDue)})
+                  </button>
+                </div>)}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label-text">Payment Amount (₹)</label>
+                  <input type="number" step="0.01" min="0.01" max={effectiveMax} required value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} className="input-field"/>
+                </div>
+                <div>
+                  <label className="label-text">Payment Mode</label>
+                  <select value={payForm.paymentMethod} onChange={(e) => setPayForm({ ...payForm, paymentMethod: e.target.value })} className="input-field">
+                    <option value="CASH">Cash</option>
+                    <option value="ONLINE">Online / UPI</option>
+                  </select>
+                </div>
               </div>
-            </div>
 
-            <div>
-              <label className="label-text">Payment Note / Reference</label>
-              <input value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} className="input-field" placeholder="e.g. Settled by Shop Admin / UPI ref"/>
-            </div>
+              {Number.isFinite(enteredAmt) && enteredAmt > 0 && (<div className="rounded-lg border border-emerald-200 bg-[#F0FDF4] px-3 py-2 text-[11px] font-medium text-[#14532D]">
+                  {overflowToOthers > 0 ? (<p>
+                      <strong>Auto-adjust:</strong> {formatINR(challanDue)} will clear <strong>{payTarget.challanNumber}</strong>, and remaining <strong>{formatINR(overflowToOthers)}</strong> will auto-deduct from other pending challan(s) of this shop.
+                    </p>) : payShopTarget ? (<p>
+                      <strong>Auto-adjust (oldest first):</strong> {formatINR(enteredAmt)} will be deducted across pending challan(s) of <strong>{payShopTarget.shopName}</strong>.
+                    </p>) : null}
+                  <p className={overflowToOthers > 0 || payShopTarget ? 'mt-0.5' : ''}>
+                    Shop remaining due after payment: <strong>{formatINR(remainingShopAfterPay)}</strong>
+                  </p>
+                </div>)}
 
-            <label className="flex items-center gap-2 text-xs font-medium text-[#1F2937]">
-              <input type="checkbox" checked={payForm.updateGala} onChange={(e) => setPayForm({ ...payForm, updateGala: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-[#166534]"/>
-              Also update Plant (+IN) &amp; Shop (-OUT) Cash/Online Gala balances
-            </label>
+              <div>
+                <label className="label-text">Payment Note / Reference</label>
+                <input value={payForm.note} onChange={(e) => setPayForm({ ...payForm, note: e.target.value })} className="input-field" placeholder="e.g. Settled by Shop Admin / UPI ref"/>
+              </div>
 
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setPayTarget(null)} className="btn-secondary">Cancel</button>
-              <button type="submit" disabled={submitting} className="btn-primary disabled:opacity-50">{submitting ? 'Saving...' : 'Confirm Payment'}</button>
-            </div>
-          </form>)}
+              <label className="flex items-center gap-2 text-xs font-medium text-[#1F2937]">
+                <input type="checkbox" checked={payForm.updateGala} onChange={(e) => setPayForm({ ...payForm, updateGala: e.target.checked })} className="h-4 w-4 rounded border-slate-300 text-[#166534]"/>
+                Also update Plant (+IN) &amp; Shop (-OUT) Cash/Online Gala balances
+              </label>
+
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={closePayModal} className="btn-secondary">Cancel</button>
+                <button type="submit" disabled={submitting} className="btn-primary disabled:opacity-50">{submitting ? 'Saving...' : 'Confirm Payment'}</button>
+              </div>
+            </form>);
+        })()}
       </Modal>
 
       {/* Transfer Hisaab & Payment History Modal */}

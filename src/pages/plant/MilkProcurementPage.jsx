@@ -1,11 +1,11 @@
-import { CheckCircle2, Droplets, IndianRupee, Pencil, Plus, Search, Settings2, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { CheckCircle2, Download, Droplets, IndianRupee, Pencil, Plus, Search, Settings2, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
-import { api, getApiErrorMessage } from '../../services/api';
+import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { formatDate, formatDateTime, formatINR } from '../../utils/format';
@@ -151,6 +151,9 @@ export function MilkProcurementPage() {
   const [debouncedTableSearch, setDebouncedTableSearch] = useState('');
   const [ledgerData, setLedgerData] = useState(null);
   const [sendingWaFarmerId, setSendingWaFarmerId] = useState(null);
+  const [downloadingPdfFarmerId, setDownloadingPdfFarmerId] = useState(null);
+  const [pdfStartDate, setPdfStartDate] = useState('');
+  const [pdfEndDate, setPdfEndDate] = useState('');
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
   const [payNote, setPayNote] = useState('');
@@ -790,6 +793,33 @@ export function MilkProcurementPage() {
     }
   };
 
+  const handleDownloadFarmerPdf = async (supplier, start = '', end = '') => {
+    if (!supplier?._id || downloadingPdfFarmerId) return;
+    setDownloadingPdfFarmerId(supplier._id);
+    try {
+      const qs = new URLSearchParams();
+      if (start) qs.set('startDate', start);
+      if (end) qs.set('endDate', end);
+      const qStr = qs.toString();
+      const res = await api.get(`/plant/farmers/${supplier._id}/ledger/pdf${qStr ? `?${qStr}` : ''}`, {
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      const code = String(supplier.farmerCode || supplier.phone || supplier._id).replace(/[^a-zA-Z0-9._-]/g, '-');
+      a.download = `farmer-ledger-${code}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
+    } finally {
+      setDownloadingPdfFarmerId(null);
+    }
+  };
+
   const handlePayFarmer = async (e) => {
     e.preventDefault();
     if (!ledgerData?.supplier?._id || payingFarmerRef.current || paying) return;
@@ -1157,6 +1187,15 @@ export function MilkProcurementPage() {
                     title="Send Farmer Account on WhatsApp"
                   >
                     <WhatsAppIcon className="h-3.5 w-3.5 text-[#25D366]" /> {sendingWaFarmerId === s._id ? 'Opening...' : 'WhatsApp'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={downloadingPdfFarmerId === s._id}
+                    onClick={() => handleDownloadFarmerPdf(s)}
+                    className="btn-secondary px-2.5 py-1.5 text-xs disabled:opacity-60"
+                    title="Download Producer Ledger PDF Slip"
+                  >
+                    <Download className="h-3.5 w-3.5" /> {downloadingPdfFarmerId === s._id ? 'PDF...' : 'PDF'}
                   </button>
                   <button
                     type="button"
@@ -1695,19 +1734,64 @@ export function MilkProcurementPage() {
               <p className="text-xs text-[#64748B]">
                 Mobile: <strong>{ledgerData.supplier.phone}</strong> {ledgerData.supplier.bankDetails ? `• Bank/UPI: ${ledgerData.supplier.bankDetails}` : ''}
               </p>
-              <a
-                href={buildFarmerWhatsAppUrl({
-                  farmer: ledgerData.supplier,
-                  summary: ledgerData.summary,
-                  collections: ledgerData.collections,
-                  locationName: rateInfo.locationName,
-                })}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100"
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={buildFarmerWhatsAppUrl({
+                    farmer: ledgerData.supplier,
+                    summary: ledgerData.summary,
+                    collections: ledgerData.collections,
+                    locationName: rateInfo.locationName,
+                  })}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-[#F0FDF4] px-3 py-1.5 text-xs font-semibold text-[#166534] hover:bg-emerald-100"
+                >
+                  <WhatsAppIcon className="h-4 w-4 text-[#25D366]" /> Send Ledger on WhatsApp
+                </a>
+                <button
+                  type="button"
+                  disabled={downloadingPdfFarmerId === ledgerData.supplier._id}
+                  onClick={() => handleDownloadFarmerPdf(ledgerData.supplier, pdfStartDate, pdfEndDate)}
+                  className="btn-secondary px-3 py-1.5 text-xs disabled:opacity-60"
+                >
+                  <Download className="h-4 w-4" /> {downloadingPdfFarmerId === ledgerData.supplier._id ? 'Generating...' : 'Download Ledger PDF'}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#E5E7EB] bg-[#F8F9F7] px-3 py-2 text-xs">
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold text-[#64748B]">PDF From</label>
+                <input type="date" value={pdfStartDate} onChange={(e) => setPdfStartDate(e.target.value)} className="input-field bg-white py-1 text-xs" />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold text-[#64748B]">PDF To</label>
+                <input type="date" value={pdfEndDate} onChange={(e) => setPdfEndDate(e.target.value)} className="input-field bg-white py-1 text-xs" />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const end = new Date();
+                  const start = new Date();
+                  start.setDate(end.getDate() - 9);
+                  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                  setPdfStartDate(fmt(start));
+                  setPdfEndDate(fmt(end));
+                }}
+                className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
               >
-                <WhatsAppIcon className="h-4 w-4 text-[#25D366]" /> Send Ledger on WhatsApp
-              </a>
+                Last 10 Days
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPdfStartDate('');
+                  setPdfEndDate('');
+                }}
+                className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#64748B] hover:bg-slate-100"
+              >
+                All Dates
+              </button>
             </div>
 
             <form onSubmit={handlePayFarmer} className="rounded-xl border border-emerald-200 bg-[#F0FDF4]/60 p-3.5 space-y-3">
