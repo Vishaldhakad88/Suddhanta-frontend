@@ -152,6 +152,23 @@ export function MilkProcurementPage() {
   const [ledgerData, setLedgerData] = useState(null);
   const [sendingWaFarmerId, setSendingWaFarmerId] = useState(null);
   const [downloadingPdfFarmerId, setDownloadingPdfFarmerId] = useState(null);
+  const getLocalTodayIso = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [todaySummary, setTodaySummary] = useState({
+    date: getLocalTodayIso(),
+    totalEntries: 0,
+    acceptedEntries: 0,
+    totalLitres: 0,
+    avgFat: 0,
+    avgSnf: 0,
+    totalAmount: 0,
+    totalPaid: 0,
+  });
+  const [collectionPdfStart, setCollectionPdfStart] = useState(getLocalTodayIso);
+  const [collectionPdfEnd, setCollectionPdfEnd] = useState(getLocalTodayIso);
+  const [downloadingCollectionPdf, setDownloadingCollectionPdf] = useState(false);
   const [pdfStartDate, setPdfStartDate] = useState('');
   const [pdfEndDate, setPdfEndDate] = useState('');
   const [payAmount, setPayAmount] = useState('');
@@ -298,6 +315,9 @@ export function MilkProcurementPage() {
       if (mRes.status === 'fulfilled') {
         setCollections(mRes.value.data.data || []);
         setTotalPages(mRes.value.data.meta?.totalPages || 1);
+        if (mRes.value.data.meta?.todaySummary) {
+          setTodaySummary(mRes.value.data.meta.todaySummary);
+        }
       } else {
         dispatch(addToast({ type: 'error', message: getApiErrorMessage(mRes.reason) }));
       }
@@ -793,6 +813,34 @@ export function MilkProcurementPage() {
     }
   };
 
+  const handleDownloadCollectionsPdf = async (start = collectionPdfStart, end = collectionPdfEnd) => {
+    if (downloadingCollectionPdf) return;
+    setDownloadingCollectionPdf(true);
+    try {
+      const qs = new URLSearchParams(buildScopeQuery());
+      if (start) qs.set('startDate', start);
+      if (end) qs.set('endDate', end);
+      if (debouncedTableSearch) qs.set('search', debouncedTableSearch);
+      const qStr = qs.toString();
+      const res = await api.get(`/plant/milk-collections/pdf${qStr ? `?${qStr}` : ''}`, {
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      const period = start && end && start !== end ? `${start}-to-${end}` : (start || end || getLocalTodayIso());
+      a.download = `milk-collection-${period}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
+    } finally {
+      setDownloadingCollectionPdf(false);
+    }
+  };
+
   const handleDownloadFarmerPdf = async (supplier, start = '', end = '') => {
     if (!supplier?._id || downloadingPdfFarmerId) return;
     setDownloadingPdfFarmerId(supplier._id);
@@ -1022,13 +1070,104 @@ export function MilkProcurementPage() {
       </div>
 
       {tab === 'collections' ? (
-        <DataTable
-          loading={loading}
-          data={collections}
-          page={page}
-          totalPages={totalPages}
-          onPageChange={setPage}
-          columns={[
+        <div className="space-y-3">
+          {/* Today's Milk Summary + Custom Date-Range PDF Download */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="card border-emerald-200 bg-[#F0FDF4]/60 p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-[#14532D]">Today&apos;s Milk Collected</p>
+              <p className="mt-1 text-xl font-bold text-[#166534]">{Number(todaySummary.totalLitres || 0).toFixed(2)} L</p>
+              <p className="text-[11px] text-[#64748B]">
+                {todaySummary.acceptedEntries || 0} accepted of {todaySummary.totalEntries || 0} entry(s)
+              </p>
+            </div>
+            <div className="card p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-[#64748B]">Today&apos;s Average Fat</p>
+              <p className="mt-1 text-xl font-bold text-[#1F2937]">{Number(todaySummary.avgFat || 0).toFixed(2)}%</p>
+              <p className="text-[11px] text-[#64748B]">Avg SNF: {Number(todaySummary.avgSnf || 0).toFixed(2)}%</p>
+            </div>
+            <div className="card p-3.5">
+              <p className="text-[11px] font-semibold uppercase text-[#64748B]">Today&apos;s Milk Bill</p>
+              <p className="mt-1 text-xl font-bold text-[#1F2937]">{formatINR(todaySummary.totalAmount || 0)}</p>
+              <p className="text-[11px] text-[#166534]">Paid: {formatINR(todaySummary.totalPaid || 0)}</p>
+            </div>
+          </div>
+
+          <div className="card flex flex-wrap items-end justify-between gap-3 bg-[#FFFDF5] p-3.5 text-xs">
+            <div className="flex flex-wrap items-end gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">From Date</label>
+                <input
+                  type="date"
+                  value={collectionPdfStart}
+                  onChange={(e) => setCollectionPdfStart(e.target.value)}
+                  className="input-field bg-white py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">To Date</label>
+                <input
+                  type="date"
+                  value={collectionPdfEnd}
+                  onChange={(e) => setCollectionPdfEnd(e.target.value)}
+                  className="input-field bg-white py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const today = getLocalTodayIso();
+                  setCollectionPdfStart(today);
+                  setCollectionPdfEnd(today);
+                }}
+                className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const end = new Date();
+                  const start = new Date();
+                  start.setDate(end.getDate() - 6);
+                  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                  setCollectionPdfStart(fmt(start));
+                  setCollectionPdfEnd(fmt(end));
+                }}
+                className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
+              >
+                Last 7 Days
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const now = new Date();
+                  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+                  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                  setCollectionPdfStart(fmt(start));
+                  setCollectionPdfEnd(fmt(now));
+                }}
+                className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
+              >
+                This Month
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={downloadingCollectionPdf}
+              onClick={() => handleDownloadCollectionsPdf(collectionPdfStart, collectionPdfEnd)}
+              className="btn-primary px-3.5 py-2 text-xs disabled:opacity-60"
+            >
+              <Download className="h-4 w-4" /> {downloadingCollectionPdf ? 'Generating PDF...' : 'Download Milk PDF'}
+            </button>
+          </div>
+
+          <DataTable
+            loading={loading}
+            data={collections}
+            page={page}
+            totalPages={totalPages}
+            onPageChange={setPage}
+            columns={[
             {
               key: 'date',
               header: 'Date / Shift',
@@ -1111,6 +1250,7 @@ export function MilkProcurementPage() {
             },
           ]}
         />
+        </div>
       ) : (
         <DataTable
           loading={loading}
