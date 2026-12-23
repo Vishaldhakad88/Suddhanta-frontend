@@ -1115,6 +1115,7 @@ export function MilkProcurementPage() {
         <DataTable
           loading={loading}
           data={tableFilteredSuppliers}
+          mobilePrimaryKey="name"
           emptyMessage={tableSearch ? 'No farmers matched your search.' : "No farmers added yet. Click 'Add Farmer' above."}
           columns={[
             {
