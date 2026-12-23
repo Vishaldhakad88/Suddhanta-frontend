@@ -58,6 +58,7 @@ export function CounterSalesPage() {
   const [shopId, setShopId] = useState('');
   const [plantId, setPlantId] = useState('');
   const [products, setProducts] = useState([]);
+  const [customers, setCustomers] = useState([]);
   const [shops, setShops] = useState([]);
   const [plants, setPlants] = useState([]);
 
@@ -71,6 +72,7 @@ export function CounterSalesPage() {
     startDate: '',
     endDate: '',
     productId: '',
+    customerId: '',
     channel: 'COUNTER',
     includeProducts: true,
     includeBills: true,
@@ -80,6 +82,10 @@ export function CounterSalesPage() {
     api
       .get('/catalog/products?limit=200')
       .then((res) => setProducts(res.data.data || []))
+      .catch(() => {});
+    api
+      .get('/customers?limit=200')
+      .then((res) => setCustomers(res.data.data || []))
       .catch(() => {});
     if (isSuperAdmin) {
       api.get('/admin/shops').then((res) => setShops(res.data.data || [])).catch(() => {});
@@ -182,6 +188,7 @@ export function CounterSalesPage() {
       startDate: startDate || '2020-01-01',
       endDate: endDate || fallbackRange.endDate,
       productId,
+      customerId: '',
       channel: 'ALL',
       includeProducts: true,
       includeBills: true,
@@ -210,6 +217,7 @@ export function CounterSalesPage() {
       if (exportOpts.startDate) qs.set('startDate', exportOpts.startDate);
       if (exportOpts.endDate) qs.set('endDate', exportOpts.endDate);
       if (exportOpts.productId) qs.set('productId', exportOpts.productId);
+      if (exportOpts.customerId) qs.set('customerId', exportOpts.customerId);
       if (isSuperAdmin && shopId) qs.set('shopId', shopId);
       else if (isSuperAdmin && plantId) qs.set('plantId', plantId);
 
@@ -217,9 +225,11 @@ export function CounterSalesPage() {
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url;
+      const selectedCust = exportOpts.customerId ? customers.find((c) => c._id === exportOpts.customerId) : null;
+      const custSlug = selectedCust ? `${String(selectedCust.phone || selectedCust.name).replace(/[^a-zA-Z0-9._-]/g, '-')}-` : '';
       const fromTag = exportOpts.startDate || 'all';
       const toTag = exportOpts.endDate || 'today';
-      a.download = `suddhanta-sales-${fromTag}-to-${toTag}.${format}`;
+      a.download = `suddhanta-sales-${custSlug}${fromTag}-to-${toTag}.${format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -531,6 +541,22 @@ export function CounterSalesPage() {
                 className="input-field"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="label-text">Customer (Optional)</label>
+            <select
+              value={exportOpts.customerId}
+              onChange={(e) => setExportOpts({ ...exportOpts, customerId: e.target.value })}
+              className="input-field bg-white"
+            >
+              <option value="">All Customers</option>
+              {customers.map((c) => (
+                <option key={c._id} value={c._id}>
+                  {c.name}{c.phone ? ` (${c.phone})` : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
