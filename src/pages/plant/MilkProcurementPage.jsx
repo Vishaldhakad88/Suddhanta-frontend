@@ -169,6 +169,7 @@ export function MilkProcurementPage() {
   const [collectionPdfStart, setCollectionPdfStart] = useState(getLocalTodayIso);
   const [collectionPdfEnd, setCollectionPdfEnd] = useState(getLocalTodayIso);
   const [collectionPdfFarmerId, setCollectionPdfFarmerId] = useState('');
+  const [collectionPdfMode, setCollectionPdfMode] = useState('FARMER_SUMMARY');
   const [downloadingCollectionPdf, setDownloadingCollectionPdf] = useState(false);
   const [pdfStartDate, setPdfStartDate] = useState('');
   const [pdfEndDate, setPdfEndDate] = useState('');
@@ -814,11 +815,17 @@ export function MilkProcurementPage() {
     }
   };
 
-  const handleDownloadCollectionsPdf = async (start = collectionPdfStart, end = collectionPdfEnd, farmerId = collectionPdfFarmerId) => {
+  const handleDownloadCollectionsPdf = async (
+    start = collectionPdfStart,
+    end = collectionPdfEnd,
+    farmerId = collectionPdfFarmerId,
+    mode = collectionPdfMode
+  ) => {
     if (downloadingCollectionPdf) return;
     setDownloadingCollectionPdf(true);
     try {
       const qs = new URLSearchParams(buildScopeQuery());
+      qs.set('mode', mode || 'FARMER_SUMMARY');
       if (start) qs.set('startDate', start);
       if (end) qs.set('endDate', end);
       if (farmerId) {
@@ -837,8 +844,9 @@ export function MilkProcurementPage() {
       const farmerSlug = selectedFarmer
         ? `${String(selectedFarmer.farmerCode || selectedFarmer.name).replace(/[^a-zA-Z0-9._-]/g, '-')}-`
         : '';
+      const prefix = mode === 'ENTRIES' ? 'milk-collection' : 'milk-farmer-summary';
       const period = start && end && start !== end ? `${start}-to-${end}` : (start || end || getLocalTodayIso());
-      a.download = `milk-collection-${farmerSlug}${period}.pdf`;
+      a.download = `${prefix}-${farmerSlug}${period}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1059,7 +1067,7 @@ export function MilkProcurementPage() {
               setTableSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Search Farmer ID (KIS-001), Name, Phone..."
+            placeholder="Search Farmer ID (1, 2, 3), Name, Phone..."
             className="input-field pl-9 pr-8"
           />
           {tableSearch && (
@@ -1103,6 +1111,17 @@ export function MilkProcurementPage() {
 
           <div className="card flex flex-wrap items-end justify-between gap-3 bg-[#FFFDF5] p-3.5 text-xs">
             <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[180px]">
+                <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">Report Type</label>
+                <select
+                  value={collectionPdfMode}
+                  onChange={(e) => setCollectionPdfMode(e.target.value)}
+                  className="input-field bg-white py-1.5 text-xs font-semibold text-[#14532D]"
+                >
+                  <option value="FARMER_SUMMARY">Farmer Summary (1 Row / ID)</option>
+                  <option value="ENTRIES">Date-wise Entries</option>
+                </select>
+              </div>
               <div className="min-w-[180px]">
                 <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">Farmer (Optional)</label>
                 <select
@@ -1807,7 +1826,7 @@ export function MilkProcurementPage() {
                 value={supForm.farmerCode}
                 onChange={(e) => setSupForm({ ...supForm, farmerCode: e.target.value.toUpperCase() })}
                 className="input-field font-mono"
-                placeholder="Auto (KIS-001)"
+                placeholder="Auto (1, 2, 3...)"
               />
             </div>
             <div className="col-span-2">
