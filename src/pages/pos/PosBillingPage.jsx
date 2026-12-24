@@ -6,6 +6,7 @@ import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
+import { sanitizeName, sanitizePhone } from '../../utils/validators';
 import { buildWhatsAppInvoiceUrl, formatDateTime, formatINR } from '../../utils/format';
 export function PosBillingPage() {
     const { user } = useAppSelector((s) => s.auth);
@@ -715,8 +716,8 @@ export function PosBillingPage() {
                   Pre-Paid Advance Balance: {formatINR(Math.abs(selectedCustomer.outstandingBalance))} — Select &quot;ADVANCE&quot; to deduct this bill automatically!
                 </p>)}
               {!selectedCustomerId && (<div className="mt-2 grid grid-cols-2 gap-2">
-                  <input value={walkInName} onChange={(e) => setWalkInName(e.target.value)} placeholder="Customer Name (auto-saves)" className="input-field text-xs"/>
-                  <input value={walkInPhone} onChange={(e) => setWalkInPhone(e.target.value)} placeholder="Mobile (saves to Ledger)" className="input-field text-xs"/>
+                  <input minLength={2} title="Enter letters only" value={walkInName} onChange={(e) => setWalkInName(sanitizeName(e.target.value))} placeholder="Customer Name (auto-saves)" className="input-field text-xs"/>
+                  <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" value={walkInPhone} onChange={(e) => setWalkInPhone(sanitizePhone(e.target.value))} placeholder="Mobile (saves to Ledger)" className="input-field text-xs"/>
                 </div>)}
             </div>
 

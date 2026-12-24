@@ -1,3 +1,4 @@
+import { EMAIL_PATTERN, sanitizeEmail } from '../../utils/validators';
 import { Eye, EyeOff, KeyRound, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -137,8 +138,10 @@ export function ForgotPasswordPage() {
                   type="email"
                   autoComplete="off"
                   required
+                  pattern={EMAIL_PATTERN}
+                  title="Enter a valid email address (e.g. name@gmail.com)"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => setEmail(sanitizeEmail(e.target.value))}
                   className="input-field pl-9"
                   placeholder="Enter your registered email"
                 />

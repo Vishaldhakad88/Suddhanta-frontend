@@ -2,6 +2,7 @@ import { Eye, EyeOff, KeyRound, MapPin, Package, Plus, RefreshCw, Trash2, User a
 import { useCallback, useEffect, useState } from 'react';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { sanitizeName, sanitizePhone, sanitizePincode } from '../../utils/validators';
 import { api, getApiErrorMessage } from '../../services/api';
 import { setAccessToken } from '../../store/authSlice';
 import { addToCart } from '../../store/cartSlice';
@@ -414,14 +415,14 @@ export function CustomerAccountPage() {
         <form onSubmit={handleAddAddress} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <input required placeholder="Label (Home/Office)" value={addrForm.label} onChange={(e) => setAddrForm({ ...addrForm, label: e.target.value })} className="input-field"/>
-            <input required placeholder="Full Name" value={addrForm.fullName} onChange={(e) => setAddrForm({ ...addrForm, fullName: e.target.value })} className="input-field"/>
+            <input required minLength={2} title="Enter letters only (at least 2 characters)" placeholder="Full Name" value={addrForm.fullName} onChange={(e) => setAddrForm({ ...addrForm, fullName: sanitizeName(e.target.value) })} className="input-field"/>
           </div>
-          <input required placeholder="Phone" value={addrForm.phone} onChange={(e) => setAddrForm({ ...addrForm, phone: e.target.value })} className="input-field"/>
+          <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" required placeholder="10-digit Phone" value={addrForm.phone} onChange={(e) => setAddrForm({ ...addrForm, phone: sanitizePhone(e.target.value) })} className="input-field"/>
           <input required placeholder="Address Line 1" value={addrForm.line1} onChange={(e) => setAddrForm({ ...addrForm, line1: e.target.value })} className="input-field"/>
           <div className="grid grid-cols-3 gap-2">
-            <input required placeholder="City" value={addrForm.city} onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })} className="input-field"/>
-            <input required placeholder="State" value={addrForm.state} onChange={(e) => setAddrForm({ ...addrForm, state: e.target.value })} className="input-field"/>
-            <input required placeholder="6-digit Pincode" minLength={6} maxLength={6} value={addrForm.pincode} onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value })} className="input-field"/>
+            <input required minLength={2} title="Enter letters only" placeholder="City" value={addrForm.city} onChange={(e) => setAddrForm({ ...addrForm, city: sanitizeName(e.target.value) })} className="input-field"/>
+            <input required minLength={2} title="Enter letters only" placeholder="State" value={addrForm.state} onChange={(e) => setAddrForm({ ...addrForm, state: sanitizeName(e.target.value) })} className="input-field"/>
+            <input type="text" inputMode="numeric" pattern="\d{6}" title="Enter a valid 6-digit pincode" required placeholder="6-digit Pincode" minLength={6} maxLength={6} value={addrForm.pincode} onChange={(e) => setAddrForm({ ...addrForm, pincode: sanitizePincode(e.target.value) })} className="input-field"/>
           </div>
           <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-50">{busy ? 'Saving...' : 'Save Address'}</button>
         </form>

@@ -1,4 +1,4 @@
-import { Activity, BarChart3, BookOpen, Building2, ClipboardList, Droplets, Factory, Landmark, LayoutDashboard, Package, Receipt, Settings, Shield, ShoppingBag, ShoppingCart, Store, Truck, Users, Wallet, } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Building2, CalendarDays, ClipboardList, Droplets, Factory, Landmark, LayoutDashboard, Package, Receipt, Settings, Shield, ShoppingBag, ShoppingCart, Store, Truck, Users, Wallet, } from 'lucide-react';
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLoader } from './components/ui/AppLoader';
@@ -28,6 +28,7 @@ import { ProductionPage } from './pages/plant/ProductionPage';
 import { PurchasesPage } from './pages/plant/PurchasesPage';
 import { PosBillingPage } from './pages/pos/PosBillingPage';
 import { CustomerLedgerPage } from './pages/shared/CustomerLedgerPage';
+import { EventOrdersPage } from './pages/shared/EventOrdersPage';
 import { GalaAndExpensesPage } from './pages/shared/GalaAndExpensesPage';
 import { InventoryPage } from './pages/shared/InventoryPage';
 import { StaffManagementPage } from './pages/shared/StaffManagementPage';
@@ -43,6 +44,7 @@ import { syncExistingPushSubscription } from './utils/pushNotifications';
 const ADMIN_NAV = [
     { to: '/admin', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4"/>, end: true },
     { to: '/admin/orders', label: 'Online Orders & Queue', icon: <ClipboardList className="h-4 w-4"/> },
+    { to: '/admin/events', label: 'Party / Event Orders', icon: <CalendarDays className="h-4 w-4"/> },
     { to: '/admin/locations', label: 'Plants & Shops', icon: <Building2 className="h-4 w-4"/> },
     { to: '/admin/catalog', label: 'Products & Categories', icon: <Package className="h-4 w-4"/> },
     { to: '/admin/milk', label: 'Milk Procurement', icon: <Droplets className="h-4 w-4"/> },
@@ -64,6 +66,7 @@ const PLANT_NAV = [
     { to: '/plant/pos', label: 'POS Counter Sale', icon: <ShoppingBag className="h-4 w-4"/> },
     { to: '/plant/sales', label: 'Counter Sales', icon: <Receipt className="h-4 w-4"/> },
     { to: '/plant/orders', label: 'Online Orders & Pickup', icon: <ClipboardList className="h-4 w-4"/> },
+    { to: '/plant/events', label: 'Party / Event Orders', icon: <CalendarDays className="h-4 w-4"/> },
     { to: '/plant/milk', label: 'Milk Procurement', icon: <Droplets className="h-4 w-4"/> },
     { to: '/plant/production', label: 'Production Batches', icon: <Factory className="h-4 w-4"/> },
     { to: '/plant/inventory', label: 'Finished Inventory', icon: <Package className="h-4 w-4"/> },
@@ -80,6 +83,7 @@ const SHOP_NAV = [
     { to: '/shop/milk', label: 'Milk Procurement', icon: <Droplets className="h-4 w-4"/> },
     { to: '/shop/production', label: 'Shop Production', icon: <Factory className="h-4 w-4"/> },
     { to: '/shop/orders', label: 'Online Orders & UPI', icon: <ClipboardList className="h-4 w-4"/> },
+    { to: '/shop/events', label: 'Party / Event Orders', icon: <CalendarDays className="h-4 w-4"/> },
     { to: '/shop/sales', label: 'Counter Sales', icon: <Receipt className="h-4 w-4"/> },
     { to: '/shop/transfers', label: 'Stock Receiving', icon: <Truck className="h-4 w-4"/> },
     { to: '/shop/inventory', label: 'Shop Inventory', icon: <Package className="h-4 w-4"/> },
@@ -186,6 +190,11 @@ export function App() {
                 <CustomerLedgerPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
+        <Route path="/admin/events" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+              <DashboardLayout title="Party & Wedding Event Orders" navItems={ADMIN_NAV}>
+                <EventOrdersPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
         <Route path="/admin/gala" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
               <DashboardLayout title="Cash & Online Gala" navItems={ADMIN_NAV}>
                 <GalaAndExpensesPage initialTab="gala"/>
@@ -236,6 +245,11 @@ export function App() {
         <Route path="/plant/customers" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
               <DashboardLayout title="Plant Customer Monthly Ledger" navItems={PLANT_NAV}>
                 <CustomerLedgerPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/plant/events" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
+              <DashboardLayout title="Party & Wedding Event Orders" navItems={PLANT_NAV}>
+                <EventOrdersPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
         <Route path="/plant/orders" element={<ProtectedRoute allowedRoles={['PLANT_ADMIN', 'PLANT_STAFF']}>
@@ -333,6 +347,11 @@ export function App() {
         <Route path="/shop/customers" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>
               <DashboardLayout title="Shop Customer Monthly Ledger" navItems={SHOP_NAV}>
                 <CustomerLedgerPage />
+              </DashboardLayout>
+            </ProtectedRoute>}/>
+        <Route path="/shop/events" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>
+              <DashboardLayout title="Party & Wedding Event Orders" navItems={SHOP_NAV}>
+                <EventOrdersPage />
               </DashboardLayout>
             </ProtectedRoute>}/>
         <Route path="/shop/gala" element={<ProtectedRoute allowedRoles={['SHOP_ADMIN', 'SHOP_STAFF']}>

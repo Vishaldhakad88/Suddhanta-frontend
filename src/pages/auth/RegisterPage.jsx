@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
+import { EMAIL_PATTERN, sanitizeEmail, sanitizeName, sanitizePhone } from '../../utils/validators';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { clearAuthError, registerCustomer } from '../../store/authSlice';
@@ -48,17 +49,17 @@ export function RegisterPage() {
           <form onSubmit={handleSubmit(onSubmit)} autoComplete="off" className="mt-5 space-y-4">
             <div>
               <label className="label-text">Full Name</label>
-              <input className="input-field" autoComplete="off" placeholder="Enter your full name" {...register('name')}/>
+              <input required minLength={2} title="Enter letters only (at least 2 characters)" className="input-field" autoComplete="off" placeholder="Enter your full name" {...register('name', { onChange: (e) => { e.target.value = sanitizeName(e.target.value); } })}/>
               {errors.name && <p className="mt-1 text-xs text-red-600">{errors.name.message}</p>}
             </div>
             <div>
               <label className="label-text">Mobile Number</label>
-              <input className="input-field" autoComplete="off" placeholder="Enter 10-digit mobile number" {...register('phone')}/>
+              <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" className="input-field" autoComplete="off" placeholder="Enter 10-digit mobile number" {...register('phone', { onChange: (e) => { e.target.value = sanitizePhone(e.target.value); } })}/>
               {errors.phone && <p className="mt-1 text-xs text-red-600">{errors.phone.message}</p>}
             </div>
             <div>
               <label className="label-text">Email</label>
-              <input type="email" className="input-field" autoComplete="new-password" placeholder="Enter your email address" {...register('email')}/>
+              <input type="email" pattern={EMAIL_PATTERN} title="Enter a valid email address (e.g. name@gmail.com)" className="input-field" autoComplete="new-password" placeholder="Enter your email address" {...register('email', { onChange: (e) => { e.target.value = sanitizeEmail(e.target.value); } })}/>
               {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
             </div>
             <div>

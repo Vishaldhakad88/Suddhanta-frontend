@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { EMAIL_PATTERN, sanitizeEmail, sanitizeName, sanitizePhone } from '../../utils/validators';
 import { api, getApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
@@ -473,9 +474,11 @@ export function StaffManagementPage() {
               name="new_staff_full_name"
               autoComplete="off"
               required
+              minLength={2}
+              title="Enter letters only (at least 2 characters)"
               placeholder="Enter staff full name"
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(e) => setForm({ ...form, name: sanitizeName(e.target.value) })}
               className="input-field"
             />
           </div>
@@ -484,24 +487,31 @@ export function StaffManagementPage() {
               <label className="label-text">Email (Login ID)</label>
               <input
                 type="email"
+                pattern={EMAIL_PATTERN}
+                title="Enter a valid email address (e.g. name@gmail.com)"
                 name="new_staff_login_email"
                 autoComplete="new-password"
                 required
                 placeholder="Enter login email"
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                onChange={(e) => setForm({ ...form, email: sanitizeEmail(e.target.value) })}
                 className="input-field"
               />
             </div>
             <div>
               <label className="label-text">Phone</label>
               <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="\d{10}"
+                title="Enter a valid 10-digit mobile number"
                 name="new_staff_phone"
                 autoComplete="off"
                 required
-                placeholder="Enter mobile number"
+                placeholder="10-digit mobile number"
                 value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })}
                 className="input-field"
               />
             </div>

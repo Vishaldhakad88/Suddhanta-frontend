@@ -5,6 +5,7 @@ import { api, getApiErrorMessage } from '../../services/api';
 import { clearCart } from '../../store/cartSlice';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
+import { sanitizeName, sanitizePhone, sanitizePincode } from '../../utils/validators';
 import { formatINR } from '../../utils/format';
 export function CheckoutPage() {
     const { user } = useAppSelector((s) => s.auth);
@@ -248,13 +249,13 @@ export function CheckoutPage() {
                       </div>
                     </label>))}
                 </div>) : (<div className="grid gap-3 sm:grid-cols-2">
-                  <input required minLength={2} placeholder="Full Name" value={newAddr.fullName} onChange={(e) => setNewAddr({ ...newAddr, fullName: e.target.value })} className="input-field"/>
-                  <input required minLength={8} placeholder="Phone" value={newAddr.phone} onChange={(e) => setNewAddr({ ...newAddr, phone: e.target.value })} className="input-field"/>
+                  <input required minLength={2} title="Enter letters only (at least 2 characters)" placeholder="Full Name" value={newAddr.fullName} onChange={(e) => setNewAddr({ ...newAddr, fullName: sanitizeName(e.target.value) })} className="input-field"/>
+                  <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" required placeholder="10-digit Phone" value={newAddr.phone} onChange={(e) => setNewAddr({ ...newAddr, phone: sanitizePhone(e.target.value) })} className="input-field"/>
                   <input required minLength={4} placeholder="Address Line 1" value={newAddr.line1} onChange={(e) => setNewAddr({ ...newAddr, line1: e.target.value })} className="input-field sm:col-span-2"/>
                   <input placeholder="Landmark / Line 2 (Optional)" value={newAddr.line2} onChange={(e) => setNewAddr({ ...newAddr, line2: e.target.value })} className="input-field sm:col-span-2"/>
-                  <input required minLength={2} placeholder="City" value={newAddr.city} onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })} className="input-field"/>
-                  <input required minLength={2} placeholder="State" value={newAddr.state} onChange={(e) => setNewAddr({ ...newAddr, state: e.target.value })} className="input-field"/>
-                  <input required minLength={4} placeholder="Pincode" value={newAddr.pincode} onChange={(e) => setNewAddr({ ...newAddr, pincode: e.target.value })} className="input-field sm:col-span-2"/>
+                  <input required minLength={2} title="Enter letters only" placeholder="City" value={newAddr.city} onChange={(e) => setNewAddr({ ...newAddr, city: sanitizeName(e.target.value) })} className="input-field"/>
+                  <input required minLength={2} title="Enter letters only" placeholder="State" value={newAddr.state} onChange={(e) => setNewAddr({ ...newAddr, state: sanitizeName(e.target.value) })} className="input-field"/>
+                  <input type="text" inputMode="numeric" maxLength={6} pattern="\d{6}" title="Enter a valid 6-digit pincode" required placeholder="6-digit Pincode" value={newAddr.pincode} onChange={(e) => setNewAddr({ ...newAddr, pincode: sanitizePincode(e.target.value) })} className="input-field sm:col-span-2"/>
                 </div>)}
             </div>)}
 

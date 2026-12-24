@@ -5,6 +5,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { sanitizeName, sanitizePhone } from '../../utils/validators';
 import { api, getApiErrorMessage } from '../../services/api';
 import { switchToLocation } from '../../store/authSlice';
 import { useAppDispatch } from '../../store/store';
@@ -257,11 +258,11 @@ export function AdminLocationsPage() {
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="label-text">City</label>
-              <input required value={plantForm.city} onChange={(e) => setPlantForm({ ...plantForm, city: e.target.value })} className="input-field"/>
+              <input required minLength={2} value={plantForm.city} onChange={(e) => setPlantForm({ ...plantForm, city: sanitizeName(e.target.value) })} className="input-field"/>
             </div>
             <div>
               <label className="label-text">Phone</label>
-              <input required value={plantForm.phone} onChange={(e) => setPlantForm({ ...plantForm, phone: e.target.value })} className="input-field"/>
+              <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" placeholder="10-digit phone" required value={plantForm.phone} onChange={(e) => setPlantForm({ ...plantForm, phone: sanitizePhone(e.target.value) })} className="input-field"/>
             </div>
             <div>
               <label className="label-text">Capacity (L/Day)</label>
@@ -297,11 +298,11 @@ export function AdminLocationsPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="label-text">City</label>
-              <input required value={shopForm.city} onChange={(e) => setShopForm({ ...shopForm, city: e.target.value })} className="input-field"/>
+              <input required minLength={2} value={shopForm.city} onChange={(e) => setShopForm({ ...shopForm, city: sanitizeName(e.target.value) })} className="input-field"/>
             </div>
             <div>
               <label className="label-text">Phone</label>
-              <input required value={shopForm.phone} onChange={(e) => setShopForm({ ...shopForm, phone: e.target.value })} className="input-field"/>
+              <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" placeholder="10-digit phone" required value={shopForm.phone} onChange={(e) => setShopForm({ ...shopForm, phone: sanitizePhone(e.target.value) })} className="input-field"/>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">

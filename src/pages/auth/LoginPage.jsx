@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { EMAIL_PATTERN, sanitizeEmail } from '../../utils/validators';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -65,7 +66,7 @@ export function LoginPage() {
               <label className="label-text">Email Address</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-2.5 h-4 w-4 text-[#64748B]"/>
-                <input type="email" autoComplete="off" placeholder="Enter your email" className="input-field pl-9" {...register('email')}/>
+                <input type="email" pattern={EMAIL_PATTERN} title="Enter a valid email address (e.g. name@gmail.com)" autoComplete="off" placeholder="Enter your email" className="input-field pl-9" {...register('email', { onChange: (e) => { e.target.value = sanitizeEmail(e.target.value); } })}/>
               </div>
               {errors.email && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
             </div>

@@ -9,6 +9,7 @@ import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
+import { sanitizeName, sanitizePhone } from '../../utils/validators';
 import { formatDate, formatDateTime, formatINR } from '../../utils/format';
 
 function getDefaultShiftByTime(date = new Date()) {
@@ -1832,12 +1833,12 @@ export function MilkProcurementPage() {
             </div>
             <div className="col-span-2">
               <label className="label-text">Farmer Name</label>
-              <input required minLength={2} value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} className="input-field" placeholder="Farmer full name" />
+              <input required minLength={2} title="Enter letters only (at least 2 characters)" value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: sanitizeName(e.target.value) })} className="input-field" placeholder="Farmer full name" />
             </div>
           </div>
           <div>
             <label className="label-text">Mobile Number</label>
-            <input required minLength={10} value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })} className="input-field" placeholder="10-digit mobile" />
+            <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" required minLength={10} value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: sanitizePhone(e.target.value) })} className="input-field" placeholder="10-digit mobile" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

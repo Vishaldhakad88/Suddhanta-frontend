@@ -9,6 +9,7 @@ import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
 import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
+import { sanitizeName, sanitizePhone } from '../../utils/validators';
 import { buildWhatsAppLedgerUrl, formatDateTime, formatINR } from '../../utils/format';
 export function CustomerLedgerPage() {
     const { user } = useAppSelector((s) => s.auth);
@@ -747,11 +748,11 @@ export function CustomerLedgerPage() {
         <form onSubmit={handleCreateCustomer} className="space-y-4">
           <div>
             <label className="label-text">Customer Name</label>
-            <input required value={newCust.name} onChange={(e) => setNewCust({ ...newCust, name: e.target.value })} className="input-field"/>
+            <input required minLength={2} title="Enter letters only (at least 2 characters)" value={newCust.name} onChange={(e) => setNewCust({ ...newCust, name: sanitizeName(e.target.value) })} className="input-field"/>
           </div>
           <div>
             <label className="label-text">Mobile Number</label>
-            <input required value={newCust.phone} onChange={(e) => setNewCust({ ...newCust, phone: e.target.value })} className="input-field"/>
+            <input type="tel" inputMode="numeric" maxLength={10} pattern="\d{10}" title="Enter a valid 10-digit mobile number" placeholder="10-digit mobile" required value={newCust.phone} onChange={(e) => setNewCust({ ...newCust, phone: sanitizePhone(e.target.value) })} className="input-field"/>
           </div>
           <div>
             <label className="label-text">Address</label>
