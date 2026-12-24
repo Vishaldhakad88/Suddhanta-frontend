@@ -10,10 +10,12 @@ const initialState = {
 export const loginUser = createAsyncThunk('auth/login', async (creds, { rejectWithValue }) => {
     try {
         const res = await api.post('/auth/login', creds);
-        const { accessToken, refreshToken, user } = res.data.data;
+        if (res.data.data?.requires2FA) {
+            return res.data.data;
+        }
+        const { accessToken, user } = res.data.data;
         localStorage.setItem('sd_access_token', accessToken);
-        if (refreshToken)
-            localStorage.setItem('sd_refresh_token', refreshToken);
+        localStorage.removeItem('sd_refresh_token');
         return { accessToken, user };
     }
     catch (err) {
@@ -21,13 +23,24 @@ export const loginUser = createAsyncThunk('auth/login', async (creds, { rejectWi
         return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: status === 401 || status === 403 });
     }
 });
+export const verifyTwoFactorUser = createAsyncThunk('auth/verify2fa', async ({ tempToken, otp }, { rejectWithValue }) => {
+    try {
+        const res = await api.post('/auth/verify-2fa', { tempToken, otp });
+        const { accessToken, user } = res.data.data;
+        localStorage.setItem('sd_access_token', accessToken);
+        localStorage.removeItem('sd_refresh_token');
+        return { accessToken, user };
+    }
+    catch (err) {
+        return rejectWithValue({ message: getApiErrorMessage(err), clearAuth: false });
+    }
+});
 export const registerCustomer = createAsyncThunk('auth/register', async (payload, { rejectWithValue }) => {
     try {
         const res = await api.post('/auth/register', payload);
-        const { accessToken, refreshToken, user } = res.data.data;
+        const { accessToken, user } = res.data.data;
         localStorage.setItem('sd_access_token', accessToken);
-        if (refreshToken)
-            localStorage.setItem('sd_refresh_token', refreshToken);
+        localStorage.removeItem('sd_refresh_token');
         return { accessToken, user };
     }
     catch (err) {
@@ -50,8 +63,7 @@ export const fetchCurrentUser = createAsyncThunk('auth/me', async (_, { rejectWi
 });
 export const logoutUser = createAsyncThunk('auth/logout', async () => {
     try {
-        const refreshToken = localStorage.getItem('sd_refresh_token');
-        await api.post('/auth/logout', refreshToken ? { refreshToken } : {});
+        await api.post('/auth/logout', {});
     }
     catch {
         // ignore logout error
@@ -64,10 +76,9 @@ export const logoutUser = createAsyncThunk('auth/logout', async () => {
 export const switchToLocation = createAsyncThunk('auth/switchLocation', async ({ locationType, targetId }, { rejectWithValue }) => {
     try {
         const res = await api.post('/auth/switch-location', { locationType, targetId });
-        const { accessToken, refreshToken, user } = res.data.data;
+        const { accessToken, user } = res.data.data;
         localStorage.setItem('sd_access_token', accessToken);
-        if (refreshToken)
-            localStorage.setItem('sd_refresh_token', refreshToken);
+        localStorage.removeItem('sd_refresh_token');
         return { accessToken, user, message: res.data.message };
     }
     catch (err) {
@@ -78,10 +89,9 @@ export const switchToLocation = createAsyncThunk('auth/switchLocation', async ({
 export const exitLocationView = createAsyncThunk('auth/exitLocation', async (_, { rejectWithValue }) => {
     try {
         const res = await api.post('/auth/exit-location');
-        const { accessToken, refreshToken, user } = res.data.data;
+        const { accessToken, user } = res.data.data;
         localStorage.setItem('sd_access_token', accessToken);
-        if (refreshToken)
-            localStorage.setItem('sd_refresh_token', refreshToken);
+        localStorage.removeItem('sd_refresh_token');
         return { accessToken, user, message: res.data.message };
     }
     catch (err) {
@@ -116,12 +126,30 @@ const authSlice = createSlice({
             .addCase(loginUser.fulfilled, (state, action) => {
             state.loading = false;
             state.initialized = true;
+            if (action.payload?.requires2FA) {
+                state.error = null;
+                return;
+            }
             state.user = action.payload.user;
             state.accessToken = action.payload.accessToken;
         })
             .addCase(loginUser.rejected, (state, action) => {
             state.loading = false;
-            state.error = String(action.payload || 'Login failed');
+            state.error = String(action.payload?.message || action.payload || 'Login failed');
+        })
+            .addCase(verifyTwoFactorUser.pending, (state) => {
+            state.loading = true;
+            state.error = null;
+        })
+            .addCase(verifyTwoFactorUser.fulfilled, (state, action) => {
+            state.loading = false;
+            state.initialized = true;
+            state.user = action.payload.user;
+            state.accessToken = action.payload.accessToken;
+        })
+            .addCase(verifyTwoFactorUser.rejected, (state, action) => {
+            state.loading = false;
+            state.error = String(action.payload?.message || action.payload || '2FA verification failed');
         })
             .addCase(registerCustomer.pending, (state) => {
             state.loading = true;

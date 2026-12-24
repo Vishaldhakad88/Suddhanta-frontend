@@ -1,15 +1,41 @@
-import { RefreshCw, Save, Search, Settings, Shield } from 'lucide-react';
+import { RefreshCw, Save, Search, Settings, Shield, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { api, getApiErrorMessage } from '../../services/api';
-import { useAppDispatch } from '../../store/store';
+import { fetchCurrentUser } from '../../store/authSlice';
+import { useAppDispatch, useAppSelector } from '../../store/store';
 import { addToast } from '../../store/uiSlice';
 import { formatDateTime } from '../../utils/format';
 
 export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
   const dispatch = useAppDispatch();
+  const { user } = useAppSelector((s) => s.auth);
   const isLogsView = initialTab === 'logs';
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+  const [disable2faPassword, setDisable2faPassword] = useState('');
+
+  const handleToggle2FA = async (enableNext) => {
+    if (twoFaBusy) return;
+    if (!enableNext && !disable2faPassword.trim()) {
+      dispatch(addToast({ type: 'error', message: 'Enter your current password to disable 2FA' }));
+      return;
+    }
+    setTwoFaBusy(true);
+    try {
+      const res = await api.post('/auth/2fa/toggle', {
+        enabled: enableNext,
+        password: enableNext ? '' : disable2faPassword,
+      });
+      dispatch(addToast({ type: 'success', message: res.data.message || '2FA setting updated' }));
+      setDisable2faPassword('');
+      dispatch(fetchCurrentUser());
+    } catch (err) {
+      dispatch(addToast({ type: 'error', message: getApiErrorMessage(err) }));
+    } finally {
+      setTwoFaBusy(false);
+    }
+  };
 
   const [settings, setSettings] = useState(null);
   const [initialNextInv, setInitialNextInv] = useState(null);
@@ -309,6 +335,52 @@ export function AdminSettingsAndLogsPage({ initialTab = 'settings' }) {
             <Save className="h-4 w-4" /> {saving ? 'Saving...' : 'Save Settings'}
           </button>
         </form>
+      )}
+
+      {!isLogsView && (
+        <div className="card space-y-3 border-emerald-200 bg-[#F0FDF4]/50 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-[#166534]" />
+              <div>
+                <h3 className="text-sm font-bold text-[#14532D]">Two-Factor Authentication (2FA — Email OTP)</h3>
+                <p className="text-xs text-[#64748B]">
+                  When ON, signing into your Admin account requires a 6-digit OTP sent to <strong>{user?.email}</strong>.
+                </p>
+              </div>
+            </div>
+            <StatusBadge status={user?.twoFactorEnabled ? 'ACTIVE' : 'PENDING'} />
+          </div>
+
+          {user?.twoFactorEnabled ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                value={disable2faPassword}
+                onChange={(e) => setDisable2faPassword(e.target.value)}
+                placeholder="Enter current password to disable 2FA"
+                className="input-field max-w-xs bg-white text-xs"
+              />
+              <button
+                type="button"
+                disabled={twoFaBusy}
+                onClick={() => handleToggle2FA(false)}
+                className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
+              >
+                {twoFaBusy ? 'Updating...' : 'Disable 2FA'}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={twoFaBusy}
+              onClick={() => handleToggle2FA(true)}
+              className="btn-primary px-4 py-2 text-xs disabled:opacity-60"
+            >
+              <ShieldCheck className="h-4 w-4" /> {twoFaBusy ? 'Enabling...' : 'Enable Email OTP 2FA'}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

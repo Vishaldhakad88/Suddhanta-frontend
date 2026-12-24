@@ -28,8 +28,8 @@ function processQueue(token) {
 api.interceptors.response.use((res) => res, async (error) => {
     const originalRequest = error.config;
     if (error.response?.status === 401 && !originalRequest._retry && !originalRequest.url?.includes('/auth/login') && !originalRequest.url?.includes('/auth/refresh')) {
-        const storedRefresh = localStorage.getItem('sd_refresh_token');
-        if (!storedRefresh && !localStorage.getItem('sd_access_token')) {
+        if (!localStorage.getItem('sd_access_token')) {
+            localStorage.removeItem('sd_refresh_token');
             onUnauthorizedHandler?.();
             return Promise.reject(error);
         }
@@ -46,11 +46,11 @@ api.interceptors.response.use((res) => res, async (error) => {
         originalRequest._retry = true;
         isRefreshing = true;
         try {
-            const refreshRes = await axios.post(`${API_BASE_URL}/auth/refresh`, storedRefresh ? { refreshToken: storedRefresh } : {}, { withCredentials: true });
-            const { accessToken, refreshToken } = refreshRes.data.data;
+            // Refresh token is sent securely via HttpOnly cookie (withCredentials: true)
+            const refreshRes = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
+            const { accessToken } = refreshRes.data.data;
             localStorage.setItem('sd_access_token', accessToken);
-            if (refreshToken)
-                localStorage.setItem('sd_refresh_token', refreshToken);
+            localStorage.removeItem('sd_refresh_token');
             onTokenRefreshedHandler?.(accessToken);
             processQueue(accessToken);
             originalRequest.headers.Authorization = `Bearer ${accessToken}`;

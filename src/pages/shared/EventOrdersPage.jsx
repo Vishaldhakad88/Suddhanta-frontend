@@ -402,7 +402,10 @@ export function EventOrdersPage() {
               <div className="text-xs">
                 <p className="font-bold text-[#14532D]">{formatDate(o.eventDate)}</p>
                 <p className="text-[11px] font-semibold text-[#64748B]">{o.eventTime || '10:00'} • {o.eventType}</p>
-                <p className="font-mono text-[10px] text-[#64748B]">{o.bookingNumber}</p>
+                <p className="font-mono text-[10px] text-[#64748B]">
+                  {o.bookingNumber}
+                  {o.shopId?.name ? ` • Shop: ${o.shopId.name}` : o.plantId?.name ? ` • Plant: ${o.plantId.name}` : ''}
+                </p>
               </div>
             ),
           },
