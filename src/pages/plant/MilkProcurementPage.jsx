@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
+import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
@@ -1122,20 +1123,20 @@ export function MilkProcurementPage() {
                   <option value="ENTRIES">Date-wise Entries</option>
                 </select>
               </div>
-              <div className="min-w-[180px]">
+              <div className="min-w-[220px] flex-1 sm:flex-none">
                 <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">Farmer (Optional)</label>
-                <select
+                <SearchableSelect
                   value={collectionPdfFarmerId}
-                  onChange={(e) => setCollectionPdfFarmerId(e.target.value)}
-                  className="input-field bg-white py-1.5 text-xs"
-                >
-                  <option value="">All Farmers</option>
-                  {suppliers.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.farmerCode ? `[${s.farmerCode}] ` : ''}{s.name}{s.phone ? ` (${s.phone})` : ''}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCollectionPdfFarmerId}
+                  allLabel="All Farmers"
+                  placeholder="All Farmers (Search ID/name/phone)"
+                  options={suppliers.map((s) => ({
+                    value: s._id,
+                    label: `${s.farmerCode ? `[${s.farmerCode}] ` : ''}${s.name}`,
+                    subLabel: s.phone || 'No phone',
+                    searchText: `${s.farmerCode || ''} ${s.name || ''} ${s.phone || ''}`,
+                  }))}
+                />
               </div>
               <div>
                 <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">From Date</label>

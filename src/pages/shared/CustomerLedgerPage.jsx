@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { DataTable } from '../../components/ui/DataTable';
 import { Modal } from '../../components/ui/Modal';
+import { SearchableSelect } from '../../components/ui/SearchableSelect';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { WhatsAppIcon } from '../../components/ui/WhatsAppIcon';
 import { api, getApiErrorMessage, getBlobApiErrorMessage } from '../../services/api';
@@ -313,6 +314,57 @@ export function CustomerLedgerPage() {
             dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
         }
     };
+    const [downloadingAllPdf, setDownloadingAllPdf] = useState(false);
+    const [pdfCustomerId, setPdfCustomerId] = useState('');
+    const [pdfStartDate, setPdfStartDate] = useState('');
+    const [pdfEndDate, setPdfEndDate] = useState('');
+    const formatLocalIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const downloadCustomersPdfBar = async () => {
+        if (downloadingAllPdf) return;
+        if (pdfStartDate && pdfEndDate && pdfStartDate > pdfEndDate) {
+            dispatch(addToast({ type: 'error', message: 'From Date cannot be after To Date' }));
+            return;
+        }
+        setDownloadingAllPdf(true);
+        try {
+            const qs = new URLSearchParams();
+            if (user?.role === 'SUPER_ADMIN') {
+                if (locationType === 'PLANT' && selectedPlantId) {
+                    qs.set('locationType', 'PLANT');
+                    qs.set('plantId', selectedPlantId);
+                } else if (locationType === 'SHOP' && selectedShopId) {
+                    qs.set('locationType', 'SHOP');
+                    qs.set('shopId', selectedShopId);
+                }
+            }
+            if (pdfStartDate) qs.set('startDate', pdfStartDate);
+            if (pdfEndDate) qs.set('endDate', pdfEndDate);
+            if (!pdfCustomerId && search.trim()) qs.set('search', search.trim());
+            const qStr = qs.toString();
+            const endpoint = pdfCustomerId
+                ? `/customers/${pdfCustomerId}/ledger/pdf${qStr ? `?${qStr}` : ''}`
+                : `/customers/ledger/pdf${qStr ? `?${qStr}` : ''}`;
+            const res = await api.get(endpoint, { responseType: 'blob' });
+            const url = URL.createObjectURL(res.data);
+            const a = document.createElement('a');
+            a.href = url;
+            const pickedCust = pdfCustomerId ? customers.find((c) => c._id === pdfCustomerId) : null;
+            const periodTag = pdfStartDate || pdfEndDate ? `-${pdfStartDate || 'start'}-to-${pdfEndDate || 'today'}` : '';
+            a.download = pickedCust
+                ? `customer-ledger-${String(pickedCust.phone || pickedCust.name).replace(/[^a-zA-Z0-9._-]/g, '-')}${periodTag}.pdf`
+                : `all-customers-ledger${periodTag}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        catch (err) {
+            dispatch(addToast({ type: 'error', message: await getBlobApiErrorMessage(err) }));
+        }
+        finally {
+            setDownloadingAllPdf(false);
+        }
+    };
     return (<div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -335,6 +387,99 @@ export function CustomerLedgerPage() {
 
         <button onClick={() => setCreateOpen(true)} className="btn-primary">
           <Plus className="h-4 w-4"/> Add Credit Customer
+        </button>
+      </div>
+
+      {/* Customer PDF Download Bar (same style as Milk Entries) */}
+      <div className="card flex flex-wrap items-end justify-between gap-3 bg-[#FFFDF5] p-3.5 text-xs">
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-[220px] flex-1 sm:flex-none">
+            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">Customer (Optional)</label>
+            <SearchableSelect
+              value={pdfCustomerId}
+              onChange={setPdfCustomerId}
+              allLabel="All Customers"
+              placeholder="All Customers (Search name/phone)"
+              options={customers.map((c) => ({
+                value: c._id,
+                label: c.name,
+                subLabel: c.phone || 'No phone',
+                searchText: `${c.name || ''} ${c.phone || ''} ${c.email || ''}`,
+              }))}
+            />
+          </div>
+          <div>
+            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">From Date</label>
+            <input
+              type="date"
+              value={pdfStartDate}
+              onChange={(e) => setPdfStartDate(e.target.value)}
+              className="input-field bg-white py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-0.5 block text-[10px] font-semibold uppercase text-[#64748B]">To Date</label>
+            <input
+              type="date"
+              value={pdfEndDate}
+              onChange={(e) => setPdfEndDate(e.target.value)}
+              className="input-field bg-white py-1.5 text-xs"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const t = formatLocalIso(new Date());
+              setPdfStartDate(t);
+              setPdfEndDate(t);
+            }}
+            className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const end = new Date();
+              const start = new Date();
+              start.setDate(end.getDate() - 6);
+              setPdfStartDate(formatLocalIso(start));
+              setPdfEndDate(formatLocalIso(end));
+            }}
+            className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
+          >
+            Last 7 Days
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const now = new Date();
+              const start = new Date(now.getFullYear(), now.getMonth(), 1);
+              setPdfStartDate(formatLocalIso(start));
+              setPdfEndDate(formatLocalIso(now));
+            }}
+            className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#14532D] hover:bg-[#F0FDF4]"
+          >
+            This Month
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPdfStartDate('');
+              setPdfEndDate('');
+            }}
+            className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 font-semibold text-[#64748B] hover:bg-slate-100"
+          >
+            All Dates
+          </button>
+        </div>
+        <button
+          type="button"
+          disabled={downloadingAllPdf}
+          onClick={downloadCustomersPdfBar}
+          className="btn-primary px-3.5 py-2 text-xs disabled:opacity-60"
+        >
+          <Download className="h-4 w-4"/> {downloadingAllPdf ? 'Generating PDF...' : 'Download PDF'}
         </button>
       </div>
 
